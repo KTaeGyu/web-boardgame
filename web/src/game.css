@@ -3819,3 +3819,147 @@ button.token:hover:not(:disabled) {
   gap: 12px;
   padding: 10px 0;
 }
+
+
+/* ══════════════════════════════════════════════════════════
+ * 칙칙함 벗기기 (2026-11-26) — 질감·광택·떠오름·튕김.
+ * 색과 크기는 건드리지 않고, 빛과 움직임만 얹는다.
+ * ══════════════════════════════════════════════════════════ */
+
+/* 펠트 결 — 아주 옅은 잡음 무늬를 빛 위에 깐다. */
+.stage__inner .table::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0.18;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* 판 둘레 자리 — 유리판처럼 위가 밝고 아래가 깊다. */
+.stage__seat .seat {
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(0, 0, 0, 0.18)),
+    var(--card);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: border-color 0.2s, box-shadow 0.25s, translate 0.25s;
+}
+
+.stage__seat .seat--ready {
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(var(--gold-rgb), 0.4),
+    0 0 18px rgba(var(--gold-rgb), 0.18);
+}
+
+/* 토큰 — 금속 광택 한 줄과 누를 때 튕김. */
+.token:is(.token--white, .token--yellow, .token--orange, .token--red):not(.token--blank) {
+  position: relative;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45), inset 0 -2px 0 rgba(0, 0, 0, 0.18),
+    inset 0 2px 0 rgba(255, 255, 255, 0.55);
+  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.15s, box-shadow 0.18s;
+}
+
+.token:is(.token--white, .token--yellow, .token--orange, .token--red):not(.token--blank)::after {
+  content: '';
+  position: absolute;
+  inset: 3px 6px auto;
+  height: 38%;
+  border-radius: 50% / 60%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+
+button.token:hover:not(:disabled) {
+  transform: translateY(-3px) scale(1.1);
+  box-shadow: 0 8px 14px rgba(0, 0, 0, 0.45), inset 0 -2px 0 rgba(0, 0, 0, 0.18),
+    inset 0 2px 0 rgba(255, 255, 255, 0.6);
+}
+
+button.token:active:not(:disabled) {
+  transform: translateY(0) scale(0.94);
+  transition-duration: 0.06s;
+}
+
+/* 카드 — 종이 질감의 아주 옅은 그림자와, 내 손패는 올리면 떠오른다. */
+.card:not(.card--slot) {
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25), 0 6px 14px rgba(0, 0, 0, 0.22);
+}
+
+.my-seat__cards .card {
+  transition: translate 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), scale 0.2s, box-shadow 0.2s;
+}
+
+.my-seat__cards .card:hover {
+  translate: 0 -10px;
+  scale: 1.05;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.25), 0 16px 26px rgba(0, 0, 0, 0.35);
+}
+
+/* 공용 카드 — 판 위에 놓인 듯 아주 살짝 비뚤게. */
+.stage__inner .table__community--row > .card:nth-child(odd),
+.stage__inner .table__community--row > .vote-slot:nth-child(odd) > .card {
+  rotate: -1.2deg;
+}
+
+.stage__inner .table__community--row > .card:nth-child(even),
+.stage__inner .table__community--row > .vote-slot:nth-child(even) > .card {
+  rotate: 1deg;
+}
+
+/* 확정 — 누를 수 있게 되면 빛줄기가 한 번씩 지나간다. */
+.game-actions .btn--primary:not(:disabled) {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 6px 18px rgba(var(--gold-rgb), 0.3);
+}
+
+.game-actions .btn--primary:not(:disabled)::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -60%;
+  width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  animation: confirm-shine 2.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes confirm-shine {
+  0%,
+  55% {
+    left: -60%;
+  }
+  100% {
+    left: 130%;
+  }
+}
+
+/* 내 자리 — 위 테두리에 금빛 한 줄. */
+.game-hud .my-seat {
+  border-radius: 16px;
+  background:
+    linear-gradient(180deg, rgba(var(--gold-rgb), 0.1), rgba(0, 0, 0, 0.12)),
+    var(--card);
+  box-shadow: 0 -2px 0 rgba(var(--gold-rgb), 0.35) inset, 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+/* 상태 줄 — 유리처럼. */
+.game .game-bar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0.1)), var(--card);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-actions .btn--primary:not(:disabled)::after {
+    animation: none;
+    display: none;
+  }
+
+  .token,
+  .my-seat__cards .card {
+    transition: none;
+  }
+}
