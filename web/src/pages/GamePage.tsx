@@ -580,7 +580,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
         const key = `p${index}`
         // 한 사람마다 반음씩 오른다. 사슬이 이어지는 중임을 글자보다 먼저 알린다.
         sfx(ok ? 'revealOk' : 'revealBad', index - 1)
-        setFlash({ key, text: ok ? '성공' : '실패', tone: ok ? 'ok' : 'bad' })
+        setFlash({ key, text: ok ? '통과' : '어긋남', tone: ok ? 'ok' : 'bad' })
         at(VERDICT_MS, () => setFlash((current) => (current?.key === key ? null : current)))
       })
     }
@@ -631,7 +631,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
     const ok = tableReveals?.[index - 1]?.ok ?? true
     sfx(ok ? 'revealOk' : 'revealBad', index - 1)
     const key = `t${index}`
-    setFlash({ key, text: ok ? '성공' : '실패', tone: ok ? 'ok' : 'bad' })
+    setFlash({ key, text: ok ? '통과' : '어긋남', tone: ok ? 'ok' : 'bad' })
     setTimeout(() => setFlash((current) => (current?.key === key ? null : current)), VERDICT_MS)
     // tableReveals 는 tableRevealed 와 함께 바뀐다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
