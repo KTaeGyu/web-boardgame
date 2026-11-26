@@ -98,6 +98,7 @@ describe('방 만들기', () => {
       randomChallengesStay: false,
       showTakeCounts: false,
       jokers: false,
+      dealer: 0,
       vaultCards: false,
       tokenStyle: 'official',
       exitChips: null,

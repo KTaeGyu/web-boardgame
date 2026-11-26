@@ -98,6 +98,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
   const [hand, setHand] = useState<Card[]>([])
   /** 조커 대신 뽑은 두 장. 고를 것이 없으면 null. */
   const [jokerPick, setJokerPick] = useState<Card[] | null>(null)
+  const [dealerPick, setDealerPick] = useState<{ cards: Card[]; need: number } | null>(null)
   const [notice, setNotice] = useState('')
   const [rejected, setRejected] = useState<number | null>(null)
   const [revealed, setRevealed] = useState(0)
@@ -316,13 +317,19 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
     'game:hand',
     useCallback((payload: { heist: number; hole: Card[] }) => {
       setHand(payload.hole)
-      setNotes([]) // 새 판이면 지난 판의 쪽지도 지운다
-      setFresh(null)
+      // 판 도중에도 손패가 다시 온다(조커·딜러·해커). 쪽지는 새 판일 때만 지운다.
       // 재접속에도 손패가 다시 온다. 그때 판이 열리는 소리가 나면 거짓말이다.
       if (dealtHeist.current === payload.heist) return
+      setNotes([])
+      setFresh(null)
       dealtHeist.current = payload.heist
       sfx('dealHand')
     }, []),
+  )
+
+  useServerEvent(
+    'game:dealerPick',
+    useCallback((payload: { cards: Card[]; need: number } | null) => setDealerPick(payload), []),
   )
 
   useServerEvent(
@@ -1010,6 +1017,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
               holeCount={game.holeCount}
               emote={emotes.live[player.id]}
               turn={turnId === player.id}
+              dealer={game.dealer?.id === player.id}
               exited={(game.exited ?? []).includes(player.id)}
               result={game.reveal?.reveals.find((one) => one.playerId === player.id)}
               lockedTokens={lockedTokens}
@@ -1136,6 +1144,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
           <div className="my-seat__info">
             <span className="my-seat__name">
               <EmoteBubble emote={emotes.live[playerId]} />
+              {game.dealer?.id === playerId && <em className="dealer-chip" title="딜러">D</em>}
               {me.displayName} (나)
               {me.ready && <em className="my-seat__ready">확정</em>}
               <Verdict result={game.reveal?.reveals.find((one) => one.playerId === playerId)} />
@@ -1189,6 +1198,11 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
               ? '내 차례입니다 — 내 카드를 눌러 공개하세요'
               : `${game.players.find((player) => player.id === turnId)?.displayName ?? ''}님이 카드를 여는 차례`}
             {revealLeft !== null ? ` · ${revealLeft}초` : ''}
+          </span>
+        )}
+        {picking && game.dealer?.picking && game.dealer.id !== playerId && (
+          <span className="game-actions__status">
+            딜러 {game.players.find((player) => player.id === game.dealer?.id)?.displayName ?? ''}님이 공용 카드를 고르는 중
           </span>
         )}
         {picking && game.round === 4 && game.silencedId !== null && (
@@ -1266,6 +1280,8 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
         onDiscard={(cardIndex) => void call('game:discard', { cardIndex })}
         jokerPick={jokerPick}
         onJokerPick={(index) => void call('game:pickJoker', { index })}
+        dealerPick={game.dealer?.picking && game.dealer.id === playerId ? dealerPick : null}
+        onDealerPick={(indices) => void call('game:dealerChoose', { indices })}
       />
 
       <ScanVote
@@ -1423,6 +1439,8 @@ async function leave(navigate: ReturnType<typeof useNavigate>, tutorial = false)
 
 interface SeatProps {
   player: GamePlayerView
+  /** 딜러 변형에서 이 사람이 지금 딜러인가. */
+  dealer?: boolean
   round: Round
   phase: GameView['phase']
   lockedTokens: number[]
@@ -1479,7 +1497,10 @@ function PlayerSeat(props: SeatProps) {
               <PlayingCard key={`back-${index}`} card={null} faceDown size="sm" delay={index * 120} />
             ))}
       </div>
-      <span className="seat__name">{player.displayName}</span>
+      <span className="seat__name">
+        {props.dealer && <em className="dealer-chip" title="딜러">D</em>}
+        {player.displayName}
+      </span>
       <Verdict result={result} />
       {exited && <span className="verdict-chip verdict-chip--out">🚪 퇴장</span>}
       <TokenTrack {...props} />

@@ -548,6 +548,9 @@ export class RoomStore {
     if (next.exitChips !== null && !inRange(next.exitChips, 0, 3)) {
       return err('INVALID_SETTINGS', '퇴장 칩은 0~3장입니다.')
     }
+    if (![0, 1, 2, 3].includes(next.dealer ?? 0)) {
+      return err('INVALID_SETTINGS', '알 수 없는 딜러 방식입니다.')
+    }
     // 방식을 바꾸면 그 방식에서 뜻이 없는 도전자(역주행·조커 등)는 고른 것·뺀 것에서 걷는다.
     next.pickedChallenges = next.pickedChallenges.filter((id) => challengeFits(id, next.variant))
     next.excludedChallenges = next.excludedChallenges.filter((id) => challengeFits(id, next.variant))

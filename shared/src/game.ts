@@ -89,6 +89,12 @@ export const ROUND_LABEL: Record<Round, string> = {
 }
 
 /** 라운드별 토큰 색. 화면에서 이력을 구분하는 유일한 단서다. */
+/** 딜러 변형. 0 은 끔. */
+export type DealerMode = 0 | 1 | 2 | 3
+
+/** 딜러 변형 1 — 딜러가 더 받는 카드 수(플롭 3 + 턴 1 + 리버 1). */
+export const DEALER_EXTRA = 5
+
 export const ROUND_COLOR: Record<Round, string> = {
   1: 'white',
   2: 'yellow',
@@ -253,6 +259,11 @@ export interface GameView {
    * `replaced` 는 이번 라운드에 새로 바뀐 자리(화면이 반짝인다).
    */
   changeVote: { open: boolean; voted: string[]; replaced: number[] } | null
+  /**
+   * 딜러 변형(1·2·3). 꺼져 있으면 null. `picking` 이면 딜러가 공용으로 낼 카드 `need` 장을
+   * 고르는 중이다(고를 카드는 딜러에게만 따로 간다).
+   */
+  dealer: { id: string; mode: DealerMode; picking: boolean; need: number } | null
   /** 이번 판에 걸려 있는 도전자 카드. 프로 모드는 판 내내 유지되는 것이 하나 더 있다. */
   challenges: ChallengeId[]
   /** 이번 판에 쓸 수 있는 해결사 카드. */

@@ -193,6 +193,12 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       // 조커는 손패가 바뀌는 어느 길로든 들어온다. 고르는 중인 사람에게는 늘 다시 보낸다.
       for (const id of view.jokerPicking) sendHand(code, id)
     }
+    // 딜러에게만 고를 카드를. 고를 때가 아니면 비운다.
+    if (view.dealer) {
+      const game = games.get(code)
+      const socketId = socketOfPlayer.get(view.dealer.id)
+      if (game && socketId) io.to(socketId).emit('game:dealerPick', game.dealerOptionsOf(view.dealer.id))
+    }
     scheduleUnlock(code, view)
     scheduleAutoConfirm(code, view)
     scheduleReveal(code, view)
@@ -894,6 +900,7 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
           specialistRounds: room.settings.specialistRounds,
           showTakeCounts: room.settings.showTakeCounts,
           jokers: room.settings.jokers ?? false,
+          dealerMode: room.settings.dealer ?? 0,
           vaultCards: room.settings.vaultCards ?? false,
           tableReveal: true,
           /*
@@ -963,6 +970,15 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
         ack(result)
         if (result.ok) sendGame(code)
         else sendToasts(code)
+      })
+    })
+
+    socket.on('game:dealerChoose', ({ indices }, ack) => {
+      withGame(ack, (game, code, playerId) => {
+        const result = game.dealerChoose(playerId, Array.isArray(indices) ? indices.map(Number) : [])
+        ack(result)
+        // 변형 1 은 딜러 손패가 줄었다.
+        if (result.ok) sendGame(code, { hands: true })
       })
     })
 

@@ -3758,3 +3758,64 @@ button.token:hover:not(:disabled) {
 .stage__inner--crowded .stage__seat .seat__cards:has(> :nth-child(3)) .card {
   zoom: 0.56;
 }
+
+/* ── 딜러 표시와 카드 고르기 ─────────────── */
+.dealer-chip {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: #f4f1e8;
+  color: #1a1a1a;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 900;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  vertical-align: middle;
+}
+
+/* 고르는 카드 — 무엇을 골랐는지 보이게(조율가·정보원·조커·딜러가 함께 쓴다). */
+.pick-card {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: translate 0.15s ease;
+}
+
+.pick-card:hover {
+  translate: 0 -4px;
+}
+
+.pick-card--on {
+  outline: 3px solid var(--gold, #d4a93c);
+  outline-offset: 3px;
+  translate: 0 -6px;
+}
+
+.pick-card__order {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--gold, #d4a93c);
+  color: #1a1a1a;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.pick-cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  padding: 10px 0;
+}

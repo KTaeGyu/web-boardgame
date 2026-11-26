@@ -9,7 +9,7 @@ import type { Cosmetics, Equipped } from './cosmetics.ts'
 import type { Card } from './cards.ts'
 import type { ChallengeId, SpecialistId } from './extraCards.ts'
 import { ALARMS_TO_LOSE, SPECIALIST_ROUNDS, VAULTS_TO_WIN } from './game.ts'
-import type { GameOverReason, GameView, TokenStyle } from './game.ts'
+import type { DealerMode, GameOverReason, GameView, TokenStyle } from './game.ts'
 
 /**
  * 어떤 포커로 하는가.
@@ -147,6 +147,11 @@ export interface RoomSettings {
    */
   jokers: boolean
   /**
+   * 딜러 변형 — 0 끔 · 1 딜러가 손패에서 공용을 낸다 · 2 딜러가 뽑아 고르고 라운드마다 넘긴다 ·
+   * 3 은 2와 같되 판마다 넘긴다. 텍사스·오마하에서만 뜻이 있다.
+   */
+  dealer: DealerMode
+  /**
    * 추가 금고 모듈 — 금고 5개를 열어야 이기고, 성공할 때마다 금고 카드를 한 장 뒤집는다.
    * 켜면 「직접 고르기」의 금고 수보다 앞선다. 기본은 꺼짐.
    */
@@ -213,6 +218,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   randomChallengesStay: false,
   showTakeCounts: false,
   jokers: false,
+  dealer: 0,
   vaultCards: false,
   tokenStyle: 'official',
   exitChips: null,
@@ -466,6 +472,8 @@ export interface ClientToServerEvents {
   'game:takeExit': (payload: { id: number }, ack: (result: Result<null>) => void) => void
   /** 변화 투표 — 바꿀 공용 카드(0~4)를 고른다. 모두 고르면 그때 바뀐다. */
   'game:voteChange': (payload: { index: number }, ack: (result: Result<null>) => void) => void
+  /** 딜러가 공용으로 낼 카드를 고른다(고른 차례대로 놓인다). */
+  'game:dealerChoose': (payload: { indices: number[] }, ack: (result: Result<null>) => void) => void
   /** 결과 공개 — 내 차례에 내 카드를 연다. */
   'game:reveal': (ack: (result: Result<null>) => void) => void
   /** 쇼다운을 보고 다음 판으로 넘어간다. 모두가 눌러야 넘어간다. */
@@ -592,6 +600,8 @@ export interface ServerToClientEvents {
   'game:hand': (payload: { heist: number; hole: Card[] }) => void
   /** 조커 대신 뽑은 두 장. 나에게만 간다. 고를 것이 없으면 null. */
   'game:jokerPick': (payload: { cards: Card[] | null }) => void
+  /** 딜러에게만 — 공용으로 낼 카드를 고를 후보와 장수. 고를 때가 아니면 null. */
+  'game:dealerPick': (payload: { cards: Card[]; need: number } | null) => void
   /** 사람이 빠져 판을 이어갈 수 없게 됐다. */
   'game:aborted': (payload: GameOverReason) => void
   /**

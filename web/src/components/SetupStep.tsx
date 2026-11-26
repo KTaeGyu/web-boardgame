@@ -14,6 +14,9 @@ interface Props {
   /** 조커 대신 뽑은 두 장. 나에게만 온다. */
   jokerPick: Card[] | null
   onJokerPick: (index: number) => void
+  /** 딜러가 공용으로 낼 후보와 장수. 딜러에게만 온다. */
+  dealerPick?: { cards: Card[]; need: number } | null
+  onDealerPick?: (indices: number[]) => void
 }
 
 /**
@@ -22,8 +25,62 @@ interface Props {
  * 「조율가」는 넘길 카드를, 「사기꾼」은 외웠다는 확인을, 「해커」·「잭」은 버릴 카드를 받는다.
  * 셋 다 「내 카드 중 하나를 고른다」는 같은 모양이라 한 자리에서 처리한다.
  */
-export function SetupStep({ game, playerId, hand, onSubmit, onDiscard, jokerPick, onJokerPick }: Props) {
+export function SetupStep({
+  game,
+  playerId,
+  hand,
+  onSubmit,
+  onDiscard,
+  jokerPick,
+  onJokerPick,
+  dealerPick,
+  onDealerPick,
+}: Props) {
   const [picked, setPicked] = useState(0)
+  const [order, setOrder] = useState<number[]>([])
+
+  if (dealerPick && !jokerPick) {
+    const { cards, need } = dealerPick
+    const toggle = (index: number) =>
+      setOrder((now) =>
+        now.includes(index) ? now.filter((i) => i !== index) : now.length < need ? [...now, index] : now,
+      )
+    return (
+      <Panel
+        title={`딜러 — 공용으로 낼 카드 ${need}장을 고르세요`}
+        hint={
+          game.dealer?.mode === 1
+            ? '내 손에서 고른 카드가 공용으로 나갑니다. 고른 차례대로 놓입니다. 남은 카드가 쇼다운에서 내 손이 됩니다.'
+            : '뽑은 카드 중에서 고르세요. 나머지는 아무도 모르게 버려집니다. 고른 차례대로 놓입니다.'
+        }
+      >
+        <div className="pick-cards pick-cards--center">
+          {cards.map((card, index) => (
+            <button
+              key={card}
+              type="button"
+              className={`pick-card ${order.includes(index) ? 'pick-card--on' : ''}`}
+              onClick={() => toggle(index)}
+            >
+              <PlayingCard card={card} />
+              {order.includes(index) && <span className="pick-card__order">{order.indexOf(index) + 1}</span>}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="btn btn--primary btn--block"
+          disabled={order.length !== need}
+          onClick={() => {
+            onDealerPick?.(order)
+            setOrder([])
+          }}
+        >
+          {order.length === need ? '공용으로 내기' : `${need - order.length}장 더 고르세요`}
+        </button>
+      </Panel>
+    )
+  }
 
   if (jokerPick) {
     const chosen = jokerPick[picked] ?? jokerPick[0]

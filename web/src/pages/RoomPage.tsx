@@ -891,6 +891,41 @@ export function RoomPage() {
             </span>
           </label>
 
+          <div className="setting">
+            <span
+              className="setting__label"
+              {...tipOn(
+                '변형 1: 딜러가 카드를 5장 더 받아, 플롭·턴·리버의 공용 카드를 자기 손에서 골라 냅니다. 변형 2: 라운드마다 딜러가 카드를 뽑아(플롭 4장 중 3장, 턴·리버 2장 중 1장) 고르고, 딜러는 라운드마다 왼쪽으로 넘어갑니다. 변형 3: 변형 2와 같되 딜러가 판마다 넘어갑니다. 텍사스 홀덤·오마하에서만 켤 수 있습니다.',
+              )}
+            >
+              딜러
+              <i className="setting__more" aria-hidden="true">
+                ?
+              </i>
+            </span>
+            <div className="settings__choices">
+              {(
+                [
+                  [0, '없음'],
+                  [1, '변형 1'],
+                  [2, '변형 2'],
+                  [3, '변형 3'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`sound__track ${(room.settings.dealer ?? 0) === id ? 'sound__track--on' : ''}`}
+                  disabled={!iAmHost || (id !== 0 && !['texas', 'omaha'].includes(room.settings.variant))}
+                  aria-pressed={(room.settings.dealer ?? 0) === id}
+                  onClick={() => void change({ dealer: id })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/*
             정원과 관전 자리는 나란히 선다. 관전은 정원 밖이라 정원이 찬 방에도
             이 자리가 남아 있으면 들어와 볼 수 있다 — 두 수가 함께 보여야 그것이 읽힌다.

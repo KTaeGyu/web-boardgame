@@ -21,6 +21,8 @@ import {
   officialExitChips,
   tokenValuesFor,
   type TokenStyle,
+  type DealerMode,
+  DEALER_EXTRA,
   ROUNDS,
   TOKEN_LOCK_MS,
   VAULTS_TO_WIN,
@@ -118,6 +120,8 @@ export interface GameOptions {
   showTakeCounts?: boolean
   /** 공식 조커 모듈 — 도전자와 상관없이 덱에 조커 둘. */
   jokers?: boolean
+  /** 딜러 변형 1·2·3(0 은 끔). 공용이 한 줄로 차례차례 깔리는 방식에서만 걸린다. */
+  dealerMode?: DealerMode
   /**
    * 결과를 테이블에서 한 사람씩 열게 하는가. 끄면 마지막 확정과 함께 한꺼번에 판정한다
    * (연습판·예전 시험이 그 길이다).
@@ -321,6 +325,9 @@ export class Game {
       () => this.challenges,
       () => this.stacked,
     )
+    // 딜러는 공용이 한 줄로 차례차례 깔리는 방식(텍사스·오마하)에서만.
+    const dealerFits = this.baseRules.layout === 'row' && !this.baseRules.changeVote
+    this.dealerMode = dealerFits ? (options.dealerMode ?? 0) : 0
     this.mode = options.mode ?? 'basic'
     this.vaultCards = options.vaultCards === true
     this.vaultsToWin = this.vaultCards ? VAULTS_TO_WIN_DELUXE : (options.vaultsToWin ?? VAULTS_TO_WIN)
@@ -444,10 +451,92 @@ export class Game {
     for (const seat of this.seats) this.tell(seat.id, `변화 투표 — ${names} 공용 카드를 바꿨습니다`)
   }
 
+  // ── 딜러 변형 ───────────────────────────────────────────
+
+  private dealerMode: DealerMode = 0
+  private dealerAt = 0
+  /** 딜러가 고르는 중. 변형 1 은 손패에서(`options` 없음), 2·3 은 뽑아 둔 `options` 에서. */
+  private dealerChoice: { need: number; options: Card[] | null } | null = null
+
+  private dealerSeat() {
+    return this.dealerMode ? this.seats[this.dealerAt % this.seats.length] : undefined
+  }
+
+  /** 공용이 비어 있는 자리를 딜러 고르기로 연다. 열었으면 true(직접 깔지 않는다). */
+  private openDealerChoice(): boolean {
+    const seat = this.dealerSeat()
+    if (!seat || this.round < 2) return false
+    const quota = this.rules.dealt(this.round, this.seats.length)
+    let need = quota - this.community.length
+    if (need <= 0) return false
+    if (this.dealerMode === 1) {
+      // 손에 남겨야 할 장수를 넘으면 모자란 만큼은 덱에서 바로 깐다(불청객 같은 카드가 장수를 늘릴 때).
+      const spare = Math.max(0, seat.hole.length - this.holeCount)
+      while (need > spare) {
+        this.placeCommunity()
+        need -= 1
+      }
+      if (need === 0) return false
+      this.dealerChoice = { need, options: null }
+    } else {
+      const options: Card[] = []
+      while (options.length < need + 1) {
+        const card = this.draw()
+        if (!isJoker(card)) options.push(card)
+      }
+      this.dealerChoice = { need, options }
+    }
+    if (!seat.connected) this.autoDealerChoice()
+    return true
+  }
+
+  /** 딜러에게만 보일 고를 카드. 딜러가 아니거나 고를 때가 아니면 null. */
+  dealerOptionsOf(playerId: string): { cards: Card[]; need: number } | null {
+    const seat = this.dealerSeat()
+    if (!this.dealerChoice || seat?.id !== playerId) return null
+    return { cards: [...(this.dealerChoice.options ?? seat.hole)], need: this.dealerChoice.need }
+  }
+
+  dealerChoose(playerId: string, indices: number[]): Result<null> {
+    const seat = this.dealerSeat()
+    const choice = this.dealerChoice
+    if (!choice || !seat) return err('WRONG_PHASE', '지금은 딜러가 고를 때가 아닙니다.')
+    if (seat.id !== playerId) return err('WRONG_PHASE', '딜러만 고를 수 있습니다.')
+    const pool = choice.options ?? seat.hole
+    const unique = new Set(indices)
+    if (
+      indices.length !== choice.need ||
+      unique.size !== indices.length ||
+      indices.some((i) => !Number.isInteger(i) || i < 0 || i >= pool.length)
+    ) {
+      return err('INVALID_TOKEN', `카드 ${choice.need}장을 고르세요.`)
+    }
+    const chosen = indices.map((i) => pool[i])
+    if (!choice.options) seat.hole = seat.hole.filter((_, i) => !unique.has(i))
+    this.community.push(...chosen)
+    this.dealerChoice = null
+    for (const one of this.seats) this.tell(one.id, `딜러 ${seat.nickname} — 공용 카드를 놓았습니다`)
+    // 변형 2 는 라운드마다 왼쪽으로 넘긴다.
+    if (this.dealerMode === 2) this.dealerAt = (this.dealerAt + 1) % this.seats.length
+    return OK
+  }
+
+  /** 딜러가 자리를 비웠으면 앞에서부터 대신 고른다. */
+  private autoDealerChoice(): void {
+    const seat = this.dealerSeat()
+    if (!seat || !this.dealerChoice) return
+    void this.dealerChoose(seat.id, Array.from({ length: this.dealerChoice.need }, (_, i) => i))
+  }
+
   // ── 판 열기 ─────────────────────────────────────────────
 
   private startHeist(): void {
     this.heist += 1
+    // 변형 1·3 은 판마다 딜러가 왼쪽으로 넘어간다.
+    if (this.heist > 1 && (this.dealerMode === 1 || this.dealerMode === 3)) {
+      this.dealerAt = (this.dealerAt + 1) % this.seats.length
+    }
+    this.dealerChoice = null
     if (this.vaultCards && this.heist === 1) {
       this.vaultDeck = shuffle([...VAULT_CARD_IDS], this.rng)
       this.vaultFlipped = []
@@ -502,6 +591,9 @@ export class Game {
       seat.jokerPick = null
       seat.ready = false
     }
+    // 딜러 변형 1 — 딜러는 공용으로 낼 다섯 장을 더 받는다.
+    const dealerSeat = this.dealerMode === 1 ? this.dealerSeat() : undefined
+    if (dealerSeat) for (let i = 0; i < DEALER_EXTRA; i++) dealerSeat.hole.push(this.draw())
 
     this.tellWhatTheySee()
 
@@ -638,6 +730,7 @@ export class Game {
   }
 
   private fillCommunity(): void {
+    if (this.openDealerChoice()) return
     const quota = this.rules.dealt(this.round, this.seats.length)
     while (this.community.length < quota) this.placeCommunity()
   }
@@ -919,6 +1012,7 @@ export class Game {
    */
   takeToken(playerId: string, token: number): Result<null> {
     if (this.changeVotes) return err('WRONG_PHASE', '먼저 바꿀 공용 카드를 고르세요.')
+    if (this.dealerChoice) return err('WRONG_PHASE', '딜러가 공용 카드를 고르는 중입니다.')
     if (this.isSilenced(playerId)) {
       return err('WRONG_PHASE', '「통신두절」 — 이번 라운드 토큰은 다른 사람들이 정해 줍니다.')
     }
@@ -1113,6 +1207,7 @@ export class Game {
     if (seat) seat.connected = connected
     // 나간 사람을 기다리느라 투표가 멈추지 않게, 남은 사람으로 다시 센다.
     if (!connected) this.settleChangeVote()
+    if (!connected && this.dealerChoice && this.dealerSeat()?.id === playerId) this.autoDealerChoice()
     /*
      * 쓰기로 정해진 사람이 자리를 비우면 투표를 통째로 다시 연다. 그 사람만 쓸 수 있는
      * 상태로 굳어 있으면, 돌아오지 않는 한 그 판의 해결사가 아무도 못 쓰는 카드가 된다.
@@ -1572,6 +1667,14 @@ export class Game {
       mode: this.mode,
       vaultsToWin: this.vaultsToWin,
       alarmsToLose: this.alarmsToLose,
+      dealer: this.dealerSeat()
+        ? {
+            id: this.dealerSeat()!.id,
+            mode: this.dealerMode,
+            picking: this.dealerChoice !== null,
+            need: this.dealerChoice?.need ?? 0,
+          }
+        : null,
       changeVote: this.baseRules.changeVote
         ? {
             open: this.changeVotes !== null,
