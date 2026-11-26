@@ -1283,7 +1283,7 @@ function TokenTrack({
           )
         }
         if (settledToken === null || settledToken === undefined) return <TokenBlank key={r} round={r} />
-        return <Token key={r} value={settledToken} round={r} settled />
+        return <Token key={r} value={settledToken} round={r} settled takes={player.takeCounts[r - 1]} />
       })}
       {rejected !== null && player.currentToken === rejected && <span className="track__shake" />}
     </div>
@@ -1447,7 +1447,7 @@ function Showdown({
                       return past === null || past === undefined ? (
                         <TokenBlank key={r} round={r} />
                       ) : (
-                        <Token key={r} value={past} round={r} settled />
+                        <Token key={r} value={past} round={r} settled takes={seat?.takeCounts[r - 1]} />
                       )
                     })}
                   </span>

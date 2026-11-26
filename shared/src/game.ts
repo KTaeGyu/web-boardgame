@@ -151,6 +151,8 @@ export interface GamePlayerView {
   currentToken: number | null
   /** 지난 라운드에 확정한 토큰들. 인덱스 0 이 1라운드다. */
   history: (number | null)[]
+  /** history 의 짝 — 그 토큰을 그 라운드에 몇 번 가져갔나. 「가져간 횟수」가 꺼져 있으면 모두 null. */
+  takeCounts: (number | null)[]
   ready: boolean
   /** 쇼다운 전에는 언제나 null. 은닉 정보가 새는 유일한 통로라 여기만 지키면 된다. */
   hole: Card[] | null

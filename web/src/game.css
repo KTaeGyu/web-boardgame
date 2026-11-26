@@ -1864,11 +1864,29 @@ button.token:hover:not(:disabled) {
 }
 
 .token--settled {
+  position: relative;
   width: 26px;
   height: 26px;
   font-size: 12px;
   opacity: 0.75;
   box-shadow: none;
+}
+
+/* 「가져간 횟수」. 흐린 이력 토큰 위에서도 읽혀야 해서 어두운 바탕을 깐다. */
+.token__takes {
+  position: absolute;
+  right: -7px;
+  bottom: -5px;
+  min-width: 15px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: #14171a;
+  color: #f4f1e8;
+  font-size: 9px;
+  line-height: 13px;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
 }
 
 .token--blank {

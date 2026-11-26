@@ -752,6 +752,25 @@ export function RoomPage() {
             </>
           )}
 
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={room.settings.showTakeCounts ?? false}
+              disabled={!iAmHost}
+              onChange={(event) => void change({ showTakeCounts: event.target.checked })}
+            />
+            <span
+              {...tipOn(
+                '라운드가 확정되면, 각자 쥔 토큰을 그 라운드에 몇 번 가져갔는지 토큰 옆에 숫자로 붙습니다(2번 이상일 때만). 누가 그 자리를 고집했는지가 보여 조금 쉬워집니다.',
+              )}
+            >
+              가져간 횟수 보이기
+              <i className="setting__more" aria-hidden="true">
+                ?
+              </i>
+            </span>
+          </label>
+
           {/*
             정원과 관전 자리는 나란히 선다. 관전은 정원 밖이라 정원이 찬 방에도
             이 자리가 남아 있으면 들어와 볼 수 있다 — 두 수가 함께 보여야 그것이 읽힌다.

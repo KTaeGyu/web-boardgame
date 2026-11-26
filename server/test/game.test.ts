@@ -528,6 +528,54 @@ describe('자동 확정', () => {
   })
 })
 
+describe('가져간 횟수', () => {
+  function takeGame(showTakeCounts: boolean) {
+    let clock = 1_000_000
+    const game = new Game(
+      'TEST',
+      ['p1', 'p2', 'p3'].map((id) => ({ id, nickname: id, connected: true })),
+      { now: () => clock, rng: mulberry32(1), showTakeCounts },
+    )
+    const advance = () => {
+      clock += TOKEN_LOCK_MS
+    }
+    return { game, advance }
+  }
+
+  it('확정한 토큰을 그 라운드에 몇 번 가져갔는지 남긴다', () => {
+    const { game, advance } = takeGame(true)
+    // p1 이 2번을 집고 → p2 가 뺏고 → p1 이 다시 뺏는다.
+    assert.equal(game.takeToken('p1', 2).ok, true)
+    advance()
+    assert.equal(game.takeToken('p2', 2).ok, true)
+    advance()
+    assert.equal(game.takeToken('p1', 2).ok, true)
+    advance()
+    assert.equal(game.takeToken('p2', 1).ok, true)
+    assert.equal(game.takeToken('p3', 3).ok, true)
+    advance()
+    for (const id of ['p1', 'p2', 'p3']) assert.equal(game.setReady(id, true).ok, true)
+
+    const counts = Object.fromEntries(game.view().players.map((p) => [p.id, p.takeCounts[0]]))
+    assert.deepEqual(counts, { p1: 2, p2: 1, p3: 1 })
+    // 다음 라운드는 새로 센다.
+    assert.equal(game.view().players[0].takeCounts[1], null)
+  })
+
+  it('꺼 두면 아무것도 남기지 않는다', () => {
+    const { game, advance } = takeGame(false)
+    assert.equal(game.takeToken('p1', 1).ok, true)
+    assert.equal(game.takeToken('p2', 2).ok, true)
+    assert.equal(game.takeToken('p3', 3).ok, true)
+    advance()
+    for (const id of ['p1', 'p2', 'p3']) assert.equal(game.setReady(id, true).ok, true)
+    assert.deepEqual(
+      game.view().players.map((p) => p.takeCounts[0]),
+      [null, null, null],
+    )
+  })
+})
+
 /** 변형 하나로 도는 판. 시계는 손으로 돌린다. */
 function variantGame(variant: PokerVariant, count = 4) {
   let clock = 1_000_000

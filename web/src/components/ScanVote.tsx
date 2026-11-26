@@ -114,7 +114,7 @@ export function ScanVote({ game, playerId, emotes, onVote }: Props) {
                     return token === null || token === undefined ? (
                       <TokenBlank key={round} round={round} />
                     ) : (
-                      <Token key={round} value={token} round={round} settled />
+                      <Token key={round} value={token} round={round} settled takes={player.takeCounts[round - 1]} />
                     )
                   })}
                 </span>

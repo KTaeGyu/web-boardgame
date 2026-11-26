@@ -96,6 +96,7 @@ describe('방 만들기', () => {
       randomChallenges: 0,
       randomChallengesOnWin: false,
       randomChallengesStay: false,
+      showTakeCounts: false,
       excludedChallenges: [],
       excludedSpecialists: [],
       vaultsToWin: 3,

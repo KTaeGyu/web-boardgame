@@ -131,6 +131,11 @@ export interface RoomSettings {
    */
   randomChallengesStay: boolean
   /**
+   * 「가져간 횟수」 — 라운드가 확정되면 각자 쥔 토큰을 그 라운드에 몇 번 가져갔는지 보인다.
+   * 모드와 상관없이 걸리는 난이도 낮추기다. 기본은 꺼짐.
+   */
+  showTakeCounts: boolean
+  /**
    * 무작위로는 **뽑지 않을** 도전자.
    *
    * 「고른 것」의 반대편이다 — 저쪽이 「반드시 걸린다」면 이쪽은 「나오지 않는다」이고,
@@ -184,6 +189,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   randomChallenges: 0,
   randomChallengesOnWin: false,
   randomChallengesStay: false,
+  showTakeCounts: false,
   excludedChallenges: [],
   excludedSpecialists: [],
   vaultsToWin: VAULTS_TO_WIN,

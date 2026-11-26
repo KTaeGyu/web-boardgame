@@ -16,6 +16,8 @@ interface Props {
   onClick?: () => void
   /** 지난 라운드에 확정된 토큰. 눌리지 않고 작게 표시한다. */
   settled?: boolean
+  /** 「가져간 횟수」. 2번 이상일 때만 숫자가 붙는다. */
+  takes?: number | null
   innerRef?: (node: HTMLElement | null) => void
 }
 
@@ -33,6 +35,7 @@ export function Token({
   mine = false,
   onClick,
   settled = false,
+  takes = null,
   innerRef,
 }: Props) {
   const classes = [
@@ -51,9 +54,12 @@ export function Token({
       <span
         className={classes}
         ref={innerRef}
-        aria-label={`${round}라운드 ${value}번 토큰${stuck ? ' (한 번 정해지면 바뀌지 않음)' : ''}`}
+        aria-label={`${round}라운드 ${value}번 토큰${takes !== null && takes >= 2 ? ` (${takes}번 가져감)` : ''}${
+          stuck ? ' (한 번 정해지면 바뀌지 않음)' : ''
+        }`}
       >
         {value}
+        {takes !== null && takes >= 2 && <span className="token__takes">×{takes}</span>}
       </span>
     )
   }

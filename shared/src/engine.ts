@@ -67,6 +67,10 @@ interface Seat {
   hole: Card[]
   /** 라운드별로 확정한 토큰. 인덱스 0 이 1라운드. */
   history: (number | null)[]
+  /** 이번 라운드에 토큰마다 몇 번 가져갔나. 라운드가 넘어가면 비운다. */
+  takes: Map<number, number>
+  /** history 의 짝 — 확정한 토큰을 그 라운드에 몇 번 가져갔나. */
+  takeHistory: (number | null)[]
   ready: boolean
 }
 
@@ -90,6 +94,8 @@ export interface GameOptions {
   autoConfirmMs?: number
   /** 리버의 자동 확정 시간(ms). */
   autoConfirmRiverMs?: number
+  /** 「가져간 횟수」를 보이는가. */
+  showTakeCounts?: boolean
   /** 「직접 고르기」에서 판마다 무작위로 더 얹을 도전자 수. */
   randomChallenges?: number
   /** 무작위 도전자를 직전 판을 이겼을 때만 뽑는가. */
@@ -146,6 +152,7 @@ export class Game {
   private readonly lockMs: number
   private readonly autoConfirmMs: number
   private readonly autoConfirmRiverMs: number
+  private readonly showTakeCounts: boolean
   private readonly variant: PokerVariant
   /**
    * 그 변형의 표. 몇 장을 받고 언제 몇 장이 열리고 무엇으로 손을 만드나.
@@ -238,6 +245,7 @@ export class Game {
     this.lockMs = options.lockMs ?? TOKEN_LOCK_MS
     this.autoConfirmMs = options.autoConfirmMs ?? AUTO_CONFIRM_MS
     this.autoConfirmRiverMs = options.autoConfirmRiverMs ?? AUTO_CONFIRM_RIVER_MS
+    this.showTakeCounts = options.showTakeCounts === true
     this.variant = options.variant ?? 'texas'
     this.rules = VARIANTS[this.variant]
     this.mode = options.mode ?? 'basic'
@@ -264,6 +272,8 @@ export class Game {
       connected: player.connected,
       hole: [],
       history: [],
+      takes: new Map(),
+      takeHistory: [],
       ready: false,
     }))
     this.startHeist()
@@ -310,6 +320,8 @@ export class Game {
     for (const seat of this.seats) {
       seat.hole = Array.from({ length: holeCount }, () => this.draw())
       seat.history = []
+      seat.takes.clear()
+      seat.takeHistory = []
       seat.ready = false
     }
 
@@ -703,6 +715,7 @@ export class Game {
 
     this.holders.set(token, playerId)
     this.lockedUntil.set(token, now + this.lockMs)
+    seat.takes.set(token, (seat.takes.get(token) ?? 0) + 1)
 
     // 배치가 바뀌면 모두의 확정이 풀린다. 남의 판단이 달라졌을 수 있기 때문이다.
     for (const s of this.seats) s.ready = false
@@ -796,7 +809,10 @@ export class Game {
 
     // 이번 라운드에 쥔 토큰을 이력으로 굳힌다. 다음 라운드는 새 색으로 다시 시작한다.
     for (const seat of this.seats) {
-      seat.history[finished - 1] = this.tokenOf(seat.id)
+      const token = this.tokenOf(seat.id)
+      seat.history[finished - 1] = token
+      seat.takeHistory[finished - 1] = this.showTakeCounts && token !== null ? (seat.takes.get(token) ?? null) : null
+      seat.takes.clear()
       seat.ready = false
     }
     if (finished === this.firstChipRound) {
@@ -823,7 +839,10 @@ export class Game {
     // 「정전」은 지난 라운드 토큰을 치운다. 이력이 남지 않아 기억에 기대야 한다.
     if (this.has(8)) {
       for (const seat of this.seats) {
-        for (let round = 1; round < this.round && round <= 3; round++) seat.history[round - 1] = null
+        for (let round = 1; round < this.round && round <= 3; round++) {
+          seat.history[round - 1] = null
+          seat.takeHistory[round - 1] = null
+        }
         this.tell(seat.id, `「${CHALLENGES[8].name}」 — 지난 라운드 토큰이 사라졌습니다`)
       }
     }
@@ -1133,6 +1152,7 @@ export class Game {
         connected: seat.connected,
         currentToken: this.tokenOf(seat.id),
         history: ROUNDS.map((round) => seat.history[round - 1] ?? null),
+        takeCounts: ROUNDS.map((round) => seat.takeHistory[round - 1] ?? null),
         ready: seat.ready,
         // 스캔 중에는 지목된 사람의 카드가 아직 아무 데도 나가지 않는다.
         hole:
