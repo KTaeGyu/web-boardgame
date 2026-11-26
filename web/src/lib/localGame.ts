@@ -31,6 +31,8 @@ interface Session {
   humanId: string
   /** 토큰 잠금이 저절로 풀리는 시점에 상태를 한 번 더 보내려는 타이머. */
   unlock: ReturnType<typeof setTimeout> | null
+  /** 결과 공개에서 차례가 온 사람이 안 열면 대신 연다. 서버의 scheduleReveal 짝. */
+  reveal: ReturnType<typeof setTimeout> | null
 }
 
 let live: Session | null = null
@@ -70,6 +72,22 @@ function sendGame(options: { hands?: boolean } = {}): void {
   live.tutorial.poke()
   if (options.hands) sendHand()
   scheduleUnlock()
+  scheduleReveal()
+}
+
+function scheduleReveal(): void {
+  if (!live) return
+  if (live.reveal) clearTimeout(live.reveal)
+  live.reveal = null
+  const left = live.game.view().reveal?.revealIn
+  if (left === null || left === undefined) return
+  live.reveal = setTimeout(() => {
+    if (!live) return
+    live.reveal = null
+    // 안내를 읽는 사이에 내 카드가 저절로 열리지 않게, 닫을 때까지 미룬다.
+    if (!live.tutorial.isWaiting() && live.game.autoReveal()) sendGame()
+    else setTimeout(scheduleReveal, 500)
+  }, left + 20)
 }
 
 /**
@@ -136,18 +154,20 @@ export function startLocal(nickname: string): void {
      * 넘어가면 방금 읽은 것과 화면이 어긋나고, 배우러 온 자리에서 그게 제일 나쁘다.
      */
     autoConfirmMs: 0,
+    tableReveal: true,
   })
   const tutorial = new Tutorial(game, humanId, ['bot1', 'bot2'], {
     onMoved: () => sendGame(),
     onTip: (tip) => emit('tutorial:tip', tip),
   })
-  live = { game, tutorial, humanId, unlock: null }
+  live = { game, tutorial, humanId, unlock: null, reveal: null }
 }
 
 export function stopLocal(): void {
   if (!live) return
   live.tutorial.stop()
   if (live.unlock) clearTimeout(live.unlock)
+  if (live.reveal) clearTimeout(live.reveal)
   live = null
 }
 
@@ -218,6 +238,12 @@ function handle(event: string, payload: Record<string, unknown>): Result<unknown
       sendGame()
       sendHand()
       return ok(null)
+    }
+
+    case 'game:reveal': {
+      const result = game.revealCard(humanId)
+      if (result.ok) sendGame()
+      return result
     }
 
     case 'game:scanVote': {

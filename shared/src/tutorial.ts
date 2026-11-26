@@ -101,9 +101,9 @@ export const TIPS: TutorialTip[] = [
   {
     title: '토큰 순서대로 공개합니다',
     text:
-      '가장 작은 번호부터 한 사람씩 뒤집습니다. 약한 손에서 센 손으로 이어지면 금고가 열리고, ' +
+      '1번 토큰을 쥔 사람부터 차례로 자기 카드를 엽니다. 약한 손에서 센 손으로 이어지면 금고가 열리고, ' +
       '한 번이라도 순서가 어긋나면 경보가 울립니다.',
-    action: '안내를 닫고 공개를 지켜보세요. 다 열리면 「나가기」로 연습을 마칩니다.',
+    action: '내 자리가 반짝이면 내 차례입니다 — 내 카드를 눌러 여세요. 다 열리면 「나가기」로 연습을 마칩니다.',
     when: (view) => view.phase !== 'picking',
   },
 ]
@@ -188,6 +188,11 @@ export class Tutorial {
     this.poke()
   }
 
+  /** 안내가 떠 있어 멈춘 중인가. 그동안은 사람 카드를 대신 열지 않는다. */
+  isWaiting(): boolean {
+    return this.waiting
+  }
+
   stop(): void {
     this.stopped = true
     this.clear()
@@ -204,6 +209,11 @@ export class Tutorial {
    */
   private act(): boolean {
     const view = this.game.view()
+    // 결과 공개에서 봇 차례면 연다.
+    if (view.phase === 'revealing') {
+      const next = view.reveal?.order[view.reveal.revealed]
+      return this.bots.some((bot) => bot.id === next) && this.game.revealCard(next!).ok
+    }
     if (view.phase !== 'picking') return false
 
     const ordered = [...this.bots].sort((a, b) => this.strength(b, view) - this.strength(a, view))

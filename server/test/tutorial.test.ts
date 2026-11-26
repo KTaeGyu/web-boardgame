@@ -154,3 +154,31 @@ describe('혼자 해보기', () => {
     ctx.tutorial.stop()
   })
 })
+
+describe('혼자 해보기 — 테이블 공개', () => {
+  it('봇은 제 차례에 스스로 카드를 열고, 사람 차례에서 멈춘다', async () => {
+    const game = new Game('TUTO', players, { mode: 'basic', rng: mulberry32(5), lockMs: 0, tableReveal: true, autoConfirmMs: 0 })
+    const tutorial = new Tutorial(game, 'human', ['bot1', 'bot2'], { onMoved: () => tutorial.poke(), onTip: () => tutorial.resume() }, { delayMs: 0 })
+    // 네 라운드를 사람 손으로 넘긴다: 봇이 자리를 잡으면 남은 것을 집고 확정한다.
+    for (let round = 1; round <= 4; round += 1) {
+      tutorial.poke()
+      await settle()
+      const free = game.view().centerTokens
+      if (free.length > 0) assert.equal(game.takeToken('human', free[0]).ok, true)
+      assert.equal(game.setReady('human', true).ok, true)
+      tutorial.poke()
+      await settle()
+      await settle()
+    }
+    for (let i = 0; i < 6 && game.view().phase === 'revealing'; i += 1) {
+      const view = game.view()
+      if (view.reveal!.order[view.reveal!.revealed] === 'human') {
+        assert.equal(game.revealCard('human').ok, true)
+      }
+      tutorial.poke()
+      await settle()
+    }
+    assert.ok(['showdown', 'gameOver'].includes(game.view().phase), game.view().phase)
+    tutorial.stop()
+  })
+})
