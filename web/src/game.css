@@ -3597,3 +3597,58 @@ button.token:hover:not(:disabled) {
     top: 76px;
   }
 }
+
+/* ── 금고 카드(추가 금고) ─────────────────── */
+.vault-cards {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-dim);
+}
+
+.vault-cards__dark {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  color: #2a1a05;
+}
+
+.vault-cards__dark--r2 {
+  background: #e8c547;
+}
+
+.vault-cards__dark--r3 {
+  background: #e08a3a;
+}
+
+/* 지금이 그 라운드면 깜빡여 알린다. */
+.vault-cards--now .vault-cards__dark {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6);
+  animation: vault-dark 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes vault-dark {
+  to {
+    filter: brightness(1.25);
+  }
+}
+
+@media (max-width: 640px) {
+  .vault-cards__dark {
+    display: none;
+  }
+
+  .vault-cards--now .vault-cards__dark {
+    display: inline;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vault-cards--now .vault-cards__dark {
+    animation: none;
+  }
+}

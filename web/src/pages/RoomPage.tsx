@@ -872,6 +872,25 @@ export function RoomPage() {
             </span>
           </label>
 
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={room.settings.vaultCards ?? false}
+              disabled={!iAmHost}
+              onChange={(event) => void change({ vaultCards: event.target.checked })}
+            />
+            <span
+              {...tipOn(
+                '금고를 3개가 아니라 5개 열어야 이깁니다. 금고를 열 때마다 금고 카드를 한 장 뒤집는데, 다섯 장 중 두 장은 다음 판의 노랑(2라운드) 또는 주황(3라운드) 토큰을 한 번 집으면 다시 못 옮기게 만듭니다.',
+              )}
+            >
+              추가 금고(5개 + 금고 카드)
+              <i className="setting__more" aria-hidden="true">
+                ?
+              </i>
+            </span>
+          </label>
+
           {/*
             정원과 관전 자리는 나란히 선다. 관전은 정원 밖이라 정원이 찬 방에도
             이 자리가 남아 있으면 들어와 볼 수 있다 — 두 수가 함께 보여야 그것이 읽힌다.

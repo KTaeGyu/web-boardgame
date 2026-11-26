@@ -912,6 +912,19 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
             ))}
           </span>
         </span>
+        {game.vaultCards && (
+          <span
+            className={`vault-cards ${game.vaultCards.darkRound !== null && game.vaultCards.darkRound === game.round && picking ? 'vault-cards--now' : ''}`}
+            title={`금고 카드 ${game.vaultCards.left}장 남음`}
+          >
+            🂠 {game.vaultCards.left}
+            {game.vaultCards.darkRound !== null && (
+              <em className={`vault-cards__dark vault-cards__dark--r${game.vaultCards.darkRound}`}>
+                {game.vaultCards.darkRound === 2 ? '노랑' : '주황'} 토큰 고정
+              </em>
+            )}
+          </span>
+        )}
         <span className="game-bar__round">
           {picking ? `${game.round}라운드 · ${ROUND_LABEL[game.round]}` : '쇼다운'}
         </span>
