@@ -19,7 +19,7 @@ import type { GameOverReason, GameView, TokenStyle } from './game.ts'
  * 아직 붙지 않은 변형은 여기 이름을 두지 않는다. 이름만 있고 규칙이 없으면
  * 방 설정에서 고를 수 있는데 판이 안 열리는 자리가 생긴다.
  */
-export const POKER_VARIANTS = ['texas', 'omaha', 'spots', 'circle', 'circleWild', 'banana'] as const
+export const POKER_VARIANTS = ['texas', 'omaha', 'spots', 'circle', 'circleWild', 'banana', 'stud'] as const
 export type PokerVariant = (typeof POKER_VARIANTS)[number]
 
 export const VARIANT_LABEL: Record<PokerVariant, string> = {
@@ -30,6 +30,7 @@ export const VARIANT_LABEL: Record<PokerVariant, string> = {
   // 방 설정에는 「서클잭」 한 줄과 체크칸으로 보인다. 갈라 두는 것은 계약 쪽 사정이다.
   circleWild: '서클잭 (와일드카드)',
   banana: '바나나스플릿',
+  stud: '세븐 카드 스터드',
 }
 
 export const VARIANT_HINT: Record<PokerVariant, string> = {
@@ -42,6 +43,8 @@ export const VARIANT_HINT: Record<PokerVariant, string> = {
     '카드 2장을 받습니다. 공용 카드 7장이 원으로 깔리고, 원에서 붙어 있는 3장을 함께 씁니다. 원 한가운데 와일드카드 한 장이 더 있어, 붙어 있는 3장 중 아무 자리에나 끼워 쓸 수 있습니다.',
   banana:
     '카드 2장을 받습니다. 공용 카드가 가운데가 아니라 사람과 사람 사이에 3장씩 놓입니다. 내 양옆 두 묶음 6장과 내 카드 2장, 여덟 장 중 다섯 장으로 승부합니다.',
+  stud:
+    '카드 3장을 받습니다. 공용 카드는 없고, 라운드마다 내 앞에 앞면 카드가 한 장씩 놓여 모두 4장이 됩니다. 내 카드 3장과 내 앞 4장, 일곱 장 중 다섯 장으로 승부합니다.',
 }
 
 /** 방 설정. 지금은 기본값 고정으로 시작하고, UI 는 자리만 잡아둔다. */

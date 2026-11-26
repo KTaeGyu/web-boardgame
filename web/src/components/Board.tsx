@@ -4,8 +4,10 @@ import {
   BANANA_GROUP,
   CIRCLE_SEATS,
   CIRCLE_WILD_AT,
+  STUD_UP,
   VARIANTS,
   bananaGroup,
+  studCards,
   type GameView,
 } from '@the-gang/shared'
 
@@ -79,6 +81,42 @@ export function CommunityBoard({
       <span key={`stack-${index}`} className="card-stack" title="조커 — 겹친 카드 중 한 장을 고를 수 있습니다">
         {[value, ...stack.cards].map((one, at) => face(one, at))}
       </span>
+    )
+  }
+
+  // 세븐 카드 스터드 — 가운데 공용은 없고, 사람마다 앞에 놓인 앞면 카드를 한 줄씩. 나는 맨 위.
+  if (rules.layout === 'stud') {
+    const seats = game.players.length
+    const order = [...game.players.keys()].sort((a, b) =>
+      game.players[a].id === me ? -1 : game.players[b].id === me ? 1 : a - b,
+    )
+    return (
+      <div className={classes}>
+        <div className="board-stud">
+          {order.map((index) => {
+            const player = game.players[index]
+            const cards = studCards(game.community, index, seats)
+            return (
+              <div key={player.id} className={`board-stud__row ${player.id === me ? 'is-me' : ''}`}>
+                <span className="board-stud__name">{player.id === me ? '나' : player.displayName}</span>
+                {Array.from({ length: STUD_UP }, (_, at) => {
+                  const value = cards[at]
+                  if (!value) return slots ? <span key={`s${index}-${at}`} className="board-stud__slot"><CardSlot /></span> : null
+                  return (
+                    <PlayingCard
+                      key={value}
+                      card={value}
+                      size="sm"
+                      delay={at * delayStep}
+                      highlight={lit?.has(value) ?? false}
+                    />
+                  )
+                })}
+              </div>
+            )
+          })}
+        </div>
+      </div>
     )
   }
 

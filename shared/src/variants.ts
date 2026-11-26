@@ -37,7 +37,7 @@ import type { PokerVariant } from './protocol.ts'
  * 스팟스에서 세로·대각이, 서클잭에서 「붙어 있음」이 뜻을 가지려면 화면이 실제로
  * 그 모양으로 서 있어야 한다 — 한 줄로 늘어놓으면 7번과 1번이 이웃인 것을 셀 수 없다.
  */
-export type BoardLayout = 'row' | 'grid3' | 'circle' | 'banana'
+export type BoardLayout = 'row' | 'grid3' | 'circle' | 'banana' | 'stud'
 
 export interface VariantRules {
   /** 공용 카드를 늘어놓는 모양. */
@@ -280,6 +280,22 @@ function bananaCommunityFor(community: readonly Card[], at: number, seats: numbe
   return [...bananaGroup(community, left, seats), ...bananaGroup(community, at, seats)]
 }
 
+/** 세븐 카드 스터드에서 한 사람 앞에 놓이는 앞면 카드 수. */
+export const STUD_UP = 4
+
+/**
+ * 세븐 카드 스터드 — 그 자리 사람 앞의 앞면 카드. 바나나와 같은 셈으로 평평한 배열에 흩어져 있다
+ * (라운드마다 사람마다 한 장: 자리 i 는 `i`, `N+i`, `2N+i`, `3N+i`).
+ */
+export function studCards(community: readonly Card[], at: number, seats: number): Card[] {
+  const cards: Card[] = []
+  for (let round = 0; round < STUD_UP; round++) {
+    const card = community[round * seats + at]
+    if (card !== undefined) cards.push(card)
+  }
+  return cards
+}
+
 export const VARIANTS: Record<PokerVariant, VariantRules> = {
   texas: {
     layout: 'row',
@@ -358,6 +374,17 @@ export const VARIANTS: Record<PokerVariant, VariantRules> = {
      */
     maxSeats: 6,
     // 내 두 장 + 양옆 여섯 장, 여덟 장 중 최선의 다섯 장. 텍사스처럼 제약이 없다.
+    evaluate: (hole, community) => evaluateBest([...hole, ...community]),
+    holding: (hole, community) => bestHolding([...hole, ...community]),
+  },
+  stud: {
+    layout: 'stud',
+    holeCount: 3,
+    // 1라운드부터 라운드마다 사람마다 한 장.
+    dealt: (round, seats) => round * seats,
+    communityFor: studCards,
+    // 한 사람 7장. 6명이면 최악(홀 +1 · 감지기 · 해커)에 53장이 되어 덱이 빈다 — 5명까지.
+    maxSeats: 5,
     evaluate: (hole, community) => evaluateBest([...hole, ...community]),
     holding: (hole, community) => bestHolding([...hole, ...community]),
   },
