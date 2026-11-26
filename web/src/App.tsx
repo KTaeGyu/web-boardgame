@@ -2,12 +2,10 @@ import { useCallback, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
 import { useResumeSession } from './lib/auth.ts'
-import { DensityToggle } from './components/DensityToggle.tsx'
 import { HandRanks } from './components/HandRanks.tsx'
 import { ReportLink } from './components/ReportLink.tsx'
 import { ServerGate } from './components/ServerGate.tsx'
-import { SoundPanel } from './components/SoundPanel.tsx'
-import { ThemeToggle } from './components/ThemeToggle.tsx'
+import { MuteButton, SettingsButton } from './components/Settings.tsx'
 import { GuestPage } from './pages/GuestPage.tsx'
 import { HomePage } from './pages/HomePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
@@ -90,9 +88,8 @@ function Tools() {
   return (
     <div className="tools">
       <ReportLink />
-      <SoundPanel />
-      <DensityToggle />
-      <ThemeToggle />
+      <MuteButton />
+      <SettingsButton />
       <HandRanks />
     </div>
   )

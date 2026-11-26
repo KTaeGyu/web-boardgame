@@ -2608,6 +2608,12 @@ body.scroll-locked {
   --zoom: 0.85;
 }
 
+/* 큰 화면·눈이 편한 쪽을 위한 확대. 작게와 같은 방식이다. */
+:root[data-density='large'] {
+  zoom: 1.15;
+  --zoom: 1.15;
+}
+
 /* ── 서버가 없을 때 ───────────────────────── */
 
 /*
@@ -3078,4 +3084,68 @@ body.scroll-locked {
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--gold-dim);
   font-weight: 600;
+}
+
+/* ── 설정 창 ─────────────────────────── */
+
+/* 설정은 휴대폰에서도 아래 시트가 아니라 가운데 창이다. */
+.settings {
+  max-width: 400px;
+  max-height: min(86vh, var(--app-height, 100dvh));
+  overflow-y: auto;
+}
+
+.settings__group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.settings__heading {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+}
+
+.settings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.settings__label {
+  font-size: 14px;
+}
+
+.settings__choices {
+  display: flex;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .modal-backdrop--center {
+    padding: 16px;
+    place-items: center;
+  }
+
+  .modal--center {
+    max-width: 400px;
+    border-width: 1px;
+    border-radius: 12px;
+    padding: 22px 18px;
+    animation: none;
+  }
+}
+
+.settings__choices .sound__track {
+  flex: none;
+  min-width: 52px;
+  padding: 6px 12px;
+  white-space: nowrap;
 }
