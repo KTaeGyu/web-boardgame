@@ -1774,13 +1774,13 @@
 }
 
 .card-stack > .card:not(:first-child) {
-  margin-left: -30px;
-  transform: translateY(8px);
+  margin-left: -16px;
+  transform: translateY(10px);
 }
 
 .card-stack > .card--sm:not(:first-child) {
-  margin-left: -24px;
-  transform: translateY(6px);
+  margin-left: -12px;
+  transform: translateY(7px);
 }
 
 /* 무늬 없는 J. 다른 카드와 헷갈리지 않도록 색을 달리한다. */
