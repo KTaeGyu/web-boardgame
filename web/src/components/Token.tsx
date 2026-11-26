@@ -1,4 +1,11 @@
+import { createContext, useContext } from 'react'
 import { ROUND_COLOR, type Round } from '@the-gang/shared'
+
+/**
+ * 토큰 번호 → 적힌 별 수. 10인 공식 규칙에서는 번호(정체)와 별 수(보이는 숫자)가 다르다
+ * (0·0·1~8). 판 화면이 한 번 깔아 두면 어느 토큰이든 별 수로 그린다.
+ */
+export const TokenLabels = createContext<readonly number[] | null>(null)
 
 interface Props {
   value: number
@@ -38,6 +45,8 @@ export function Token({
   takes = null,
   innerRef,
 }: Props) {
+  const labels = useContext(TokenLabels)
+  const shown = labels?.[value - 1] ?? value
   const classes = [
     'token',
     `token--${ROUND_COLOR[round]}`,
@@ -54,11 +63,11 @@ export function Token({
       <span
         className={classes}
         ref={innerRef}
-        aria-label={`${round}라운드 ${value}번 토큰${takes !== null && takes >= 2 ? ` (${takes}번 가져감)` : ''}${
+        aria-label={`${round}라운드 ${shown}번 토큰${takes !== null && takes >= 2 ? ` (${takes}번 가져감)` : ''}${
           stuck ? ' (한 번 정해지면 바뀌지 않음)' : ''
         }`}
       >
-        {value}
+        {shown}
         {takes !== null && takes >= 2 && <span className="token__takes">×{takes}</span>}
       </span>
     )
@@ -75,7 +84,7 @@ export function Token({
        * 답해 준다. 아무 반응도 없는 단추는 고장으로 보인다.
        */
       disabled={busy || (locked && !stuck)}
-      aria-label={`${value}번 토큰 ${mine ? '내려놓기' : '가져오기'}${
+      aria-label={`${shown}번 토큰 ${mine ? '내려놓기' : '가져오기'}${
         stuck ? ' — 한 번 정해지면 바뀌지 않습니다' : ''
       }`}
       title={
@@ -86,7 +95,7 @@ export function Token({
             : undefined
       }
     >
-      {value}
+      {shown}
     </button>
   )
 }

@@ -35,7 +35,7 @@ import { TutorialTip, type TipPayload } from '../components/TutorialTip.tsx'
 import { ConfirmModal } from '../components/Modal.tsx'
 import { CommunityBoard } from '../components/Board.tsx'
 import { CardSlot, PlayingCard } from '../components/PlayingCard.tsx'
-import { Token, TokenBlank, TokenHole } from '../components/Token.tsx'
+import { Token, TokenBlank, TokenHole, TokenLabels } from '../components/Token.tsx'
 import { useBackIntercept } from '../lib/back.ts'
 import { getNickname, usePlayerId } from '../lib/identity.ts'
 import { sfx } from '../lib/sfx.ts'
@@ -892,6 +892,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
   const waitingFor = game.players.filter((player) => !player.connected)
 
   return (
+    <TokenLabels.Provider value={game.tokenValues ?? null}>
     <main className={`game ${spectating ? 'game--watching' : ''}`}>
       <header className="game-bar">
         <span className="game-bar__heist">{game.heist}번째 금고</span>
@@ -969,6 +970,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
               holeCount={game.holeCount}
               emote={emotes.live[player.id]}
               turn={turnId === player.id}
+              exited={(game.exited ?? []).includes(player.id)}
               result={game.reveal?.reveals.find((one) => one.playerId === player.id)}
               lockedTokens={lockedTokens}
               stuckTokens={game.stuckTokens}
@@ -1020,10 +1022,31 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
               />
             )
           })}
-          {picking && game.centerTokens.length === 0 && (
+          {picking && game.centerTokens.length === 0 && (game.exitChips ?? []).every((chip) => chip.holder) && (
             <span className="table__tokens-empty">토큰이 모두 나갔습니다</span>
           )}
         </div>
+        {(game.exitChips ?? []).length > 0 && (
+          <div className="table__exits" aria-label="퇴장 칩">
+            {game.exitChips.map((chip) => {
+              const holder = game.players.find((player) => player.id === chip.holder)
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  className={`exit-chip ${chip.holder ? 'exit-chip--held' : ''} ${
+                    chip.holder === playerId ? 'exit-chip--mine' : ''
+                  }`}
+                  disabled={spectating || chip.locked}
+                  onClick={() => void call('game:takeExit', { id: chip.id })}
+                  title="퇴장 칩 — 쥔 사람은 결과 공개에서 빠집니다"
+                >
+                  🚪 {holder ? (holder.id === playerId ? '나' : holder.displayName) : '퇴장'}
+                </button>
+              )
+            })}
+          </div>
+        )}
       </section>
 
         <TableChallenges game={game} />
@@ -1269,6 +1292,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
         </ConfirmModal>
       )}
     </main>
+    </TokenLabels.Provider>
   )
 }
 
@@ -1357,6 +1381,8 @@ interface SeatProps {
   turn?: boolean
   /** 결과 공개에서 이 사람이 연 결과. 열기 전이면 없다. */
   result?: ShowdownReveal
+  /** 퇴장 칩을 쥐어 결과 공개에서 빠졌다. */
+  exited?: boolean
   tokenRef: (token: number) => (node: HTMLElement | null) => void
   onTakeToken: (token: number) => void
 }
@@ -1373,7 +1399,7 @@ interface SeatProps {
  * 들어갔기 때문이다. 서버 쪽은 고쳤고, 여기서는 조건 자체를 없앤다.
  */
 function PlayerSeat(props: SeatProps) {
-  const { player, holeCount = 2, emote, turn = false, result } = props
+  const { player, holeCount = 2, emote, turn = false, result, exited = false } = props
   // 결과 공개에서 그 사람이 연 뒤에만 서버가 카드를 실어 보낸다. 그때만 앞면이다.
   const opened = result && player.hole ? player.hole : null
   return (
@@ -1396,6 +1422,7 @@ function PlayerSeat(props: SeatProps) {
       </div>
       <span className="seat__name">{player.displayName}</span>
       <Verdict result={result} />
+      {exited && <span className="verdict-chip verdict-chip--out">🚪 퇴장</span>}
       <TokenTrack {...props} />
       {!player.connected && <span className="seat__away">자리 비움</span>}
     </div>

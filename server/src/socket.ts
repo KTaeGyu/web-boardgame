@@ -911,6 +911,8 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
                 excludedSpecialists: room.settings.excludedSpecialists,
                 vaultsToWin: room.settings.vaultsToWin,
                 alarmsToLose: room.settings.alarmsToLose,
+                tokenStyle: room.settings.tokenStyle ?? 'official',
+                exitChips: room.settings.exitChips ?? undefined,
               }
             : {}),
         },
@@ -956,6 +958,15 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
     socket.on('game:assignToken', ({ token }, ack) => {
       withGame(ack, (game, code, playerId) => {
         const result = game.assignToken(playerId, Number(token))
+        ack(result)
+        if (result.ok) sendGame(code)
+        else sendToasts(code)
+      })
+    })
+
+    socket.on('game:takeExit', ({ id }, ack) => {
+      withGame(ack, (game, code, playerId) => {
+        const result = game.takeExit(playerId, Number(id))
         ack(result)
         if (result.ok) sendGame(code)
         else sendToasts(code)

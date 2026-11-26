@@ -19,6 +19,7 @@ import {
   READY_SPECIALISTS,
   canPick,
   challengeFits,
+  officialExitChips,
   maxHeists,
   nextHost,
   type ChallengeId,
@@ -579,6 +580,84 @@ export function RoomPage() {
                       onChange={(event) => changeNumber('alarmsToLose', event.target.value)}
                     />
                   </label>
+                </div>
+              </div>
+
+              {/* 다인원 규칙. 공식은 9·10인에 0 칩이 끼고, 7인부터 퇴장 칩이 나온다. */}
+              <div className="setting">
+                <span
+                  className="setting__label"
+                  {...tipOn(
+                    '공식: 9인은 0·1~8, 10인은 0·0·1~8 (0 둘끼리는 순서가 없습니다). 번호 순서: 늘 1부터 인원수까지.',
+                  )}
+                >
+                  토큰 번호
+                  <i className="setting__more" aria-hidden="true">
+                    ?
+                  </i>
+                </span>
+                <div className="settings__choices">
+                  {(
+                    [
+                      ['official', '공식'],
+                      ['sequential', '1~인원수'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`sound__track ${(room.settings.tokenStyle ?? 'official') === id ? 'sound__track--on' : ''}`}
+                      disabled={!iAmHost}
+                      aria-pressed={(room.settings.tokenStyle ?? 'official') === id}
+                      onClick={() => void change({ tokenStyle: id })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="setting">
+                <span
+                  className="setting__label"
+                  {...tipOn(
+                    '4라운드에 함께 집는 칩입니다. 쥔 사람은 결과 공개에서 빠집니다. 공식은 7인 1 · 8~9인 2 · 10인 3장, 5~6인에 1장을 두면 쉬워집니다.',
+                  )}
+                >
+                  퇴장 칩
+                  <i className="setting__more" aria-hidden="true">
+                    ?
+                  </i>
+                </span>
+                <div className="number-row">
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={room.settings.exitChips === null || room.settings.exitChips === undefined}
+                      disabled={!iAmHost}
+                      onChange={(event) =>
+                        void change({ exitChips: event.target.checked ? null : officialExitChips(room.players.length) })
+                      }
+                    />
+                    <span>공식대로</span>
+                  </label>
+                  {room.settings.exitChips !== null && room.settings.exitChips !== undefined && (
+                    <label className="number-field">
+                      <span>장수</span>
+                      <input
+                        className="number-input"
+                        type="number"
+                        min={0}
+                        max={3}
+                        value={room.settings.exitChips}
+                        disabled={!iAmHost}
+                        onChange={(event) => {
+                          const value = Number(event.target.value)
+                          if (Number.isInteger(value) && value >= 0 && value <= 3) void change({ exitChips: value })
+                        }}
+                      />
+                    </label>
+                  )}
                 </div>
               </div>
 

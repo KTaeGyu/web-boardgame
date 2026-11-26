@@ -9,7 +9,7 @@ import type { Cosmetics, Equipped } from './cosmetics.ts'
 import type { Card } from './cards.ts'
 import type { ChallengeId, SpecialistId } from './extraCards.ts'
 import { ALARMS_TO_LOSE, SPECIALIST_ROUNDS, VAULTS_TO_WIN } from './game.ts'
-import type { GameOverReason, GameView } from './game.ts'
+import type { GameOverReason, GameView, TokenStyle } from './game.ts'
 
 /**
  * 어떤 포커로 하는가.
@@ -136,6 +136,12 @@ export interface RoomSettings {
    */
   showTakeCounts: boolean
   /**
+   * 토큰 별 수 — 공식(9·10인은 0 이 낀다) 또는 1..인원수. 「직접 고르기」에서만 바뀐다.
+   */
+  tokenStyle: TokenStyle
+  /** 4라운드 퇴장 칩 수(0~3). null 이면 공식 수. 「직접 고르기」에서만 바뀐다. */
+  exitChips: number | null
+  /**
    * 무작위로는 **뽑지 않을** 도전자.
    *
    * 「고른 것」의 반대편이다 — 저쪽이 「반드시 걸린다」면 이쪽은 「나오지 않는다」이고,
@@ -190,6 +196,8 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   randomChallengesOnWin: false,
   randomChallengesStay: false,
   showTakeCounts: false,
+  tokenStyle: 'official',
+  exitChips: null,
   excludedChallenges: [],
   excludedSpecialists: [],
   vaultsToWin: VAULTS_TO_WIN,
@@ -436,6 +444,8 @@ export interface ClientToServerEvents {
   'game:assignToken': (payload: { token: number }, ack: (result: Result<null>) => void) => void
   /** 조커 대신 뽑은 두 장 중 하나를 고른다. 조커를 고르면 둘 다 버리고 다시 뽑는다. */
   'game:pickJoker': (payload: { index: number }, ack: (result: Result<null>) => void) => void
+  /** 4라운드 퇴장 칩을 집는다. 쥔 것을 다시 집으면 내려놓는다. */
+  'game:takeExit': (payload: { id: number }, ack: (result: Result<null>) => void) => void
   /** 결과 공개 — 내 차례에 내 카드를 연다. */
   'game:reveal': (ack: (result: Result<null>) => void) => void
   /** 쇼다운을 보고 다음 판으로 넘어간다. 모두가 눌러야 넘어간다. */

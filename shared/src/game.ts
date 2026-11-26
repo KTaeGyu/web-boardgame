@@ -95,6 +95,25 @@ export const TOKEN_LOCK_MS = 200
 
 export type GamePhase = 'setup' | 'picking' | 'revealing' | 'scanning' | 'showdown' | 'gameOver'
 
+/**
+ * 토큰에 적힌 별 수. 토큰의 정체(번호 1..인원수)와 따로 둔다.
+ *
+ * 디럭스 다인원 규칙 — 9인은 0·1~8, 10인은 0·0·1~8. 0 은 1 보다 약하고 0 끼리는
+ * 순서가 없다. 8인까지는 1..인원수 그대로다. 「번호 순서」를 고르면 늘 1..인원수다.
+ */
+export type TokenStyle = 'official' | 'sequential'
+
+export function tokenValuesFor(seats: number, style: TokenStyle = 'official'): number[] {
+  const plain = Array.from({ length: seats }, (_, index) => index + 1)
+  if (style === 'sequential' || seats <= 8) return plain
+  return seats === 9 ? [0, 1, 2, 3, 4, 5, 6, 7, 8] : [0, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+}
+
+/** 다인원 규칙의 퇴장 칩 수 — 7인 1 · 8인 2 · 9인 2 · 10인 3. 6인 이하는 없다. */
+export function officialExitChips(seats: number): number {
+  return seats >= 10 ? 3 : seats >= 8 ? 2 : seats === 7 ? 1 : 0
+}
+
 /** 결과 공개에서 자기 차례에 이만큼 안 열면 저절로 열린다. 판이 멈추지 않게. */
 export const REVEAL_TIMEOUT_MS = 10_000
 /** 차례가 온 사람이 자리를 비웠으면 이만큼만 기다린다. */
@@ -236,6 +255,12 @@ export interface GameView {
   jokerPicking: string[]
   /** 테이블에서 한 사람씩 여는 결과 공개. 그 방식이 아닌 판(연습)이면 null. */
   reveal: RevealState | null
+  /** 토큰 번호(1..인원수)마다 적힌 별 수. 인덱스 0 이 1번 토큰이다. */
+  tokenValues: number[]
+  /** 4라운드의 퇴장 칩. 가져간 사람은 결과 공개에서 빠진다. 그 밖의 라운드엔 비어 있다. */
+  exitChips: { id: number; holder: string | null; locked: boolean }[]
+  /** 이번 판 결과 공개에서 빠진 사람(퇴장 칩을 쥐었던 사람). */
+  exited: string[]
   players: GamePlayerView[]
   /** 아직 아무도 가져가지 않은 이번 라운드 토큰. */
   centerTokens: number[]

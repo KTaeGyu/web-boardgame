@@ -66,9 +66,7 @@ export function judgeShowdown(
     throw new Error(`커뮤니티 카드는 ${expected}장이어야 한다: ${community.length}장 받음`)
   }
 
-  const tokens = entries.map((e) => e.token)
-  if (new Set(tokens).size !== tokens.length) throw new Error('토큰 번호가 중복됐다')
-
+  // 같은 별 수(10인 규칙의 0 두 개)끼리는 순서가 없다. 더 낮은 별 수의 손보다만 세면 된다.
   const ordered = entries.slice().sort((a, b) => a.token - b.token)
 
   /**
@@ -76,16 +74,24 @@ export function judgeShowdown(
    * 값만이 아니라 그것이 근육의 손이었는지도 함께 들고 다녀야 한다.
    */
   let strongestSoFar: { value: HandValue; muscle: boolean } | null = null
+  /** 지금 보고 있는 별 수 묶음 안에서 가장 센 손. 묶음이 끝나면 strongestSoFar 에 합친다. */
+  let groupStrongest: { value: HandValue; muscle: boolean } | null = null
+  let groupToken: number | null = null
   const reveals: ShowdownReveal[] = []
 
   for (const entry of ordered) {
+    if (groupToken !== null && entry.token !== groupToken && groupStrongest) {
+      if (strongestSoFar === null || compareWithMuscle(groupStrongest, strongestSoFar) > 0) strongestSoFar = groupStrongest
+      groupStrongest = null
+    }
+    groupToken = entry.token
     // 사람마다 쓸 수 있는 공용이 다를 수 있다(바나나스플릿). 자르는 규칙은 표에 있다.
     const usable = rules.communityFor(community, entry.seat ?? 0, seats)
     const value = rules.evaluate(entry.hole, usable)
     const mine = { value, muscle: entry.playerId === options.muscleId }
     const diff = strongestSoFar === null ? 1 : compareWithMuscle(mine, strongestSoFar)
     const ok = diff >= 0
-    if (strongestSoFar === null || diff > 0) strongestSoFar = mine
+    if (groupStrongest === null || compareWithMuscle(mine, groupStrongest) > 0) groupStrongest = mine
 
     reveals.push({
       playerId: entry.playerId,

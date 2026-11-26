@@ -202,10 +202,29 @@ describe('쇼다운 입력 검증', () => {
     assert.throws(() => judgeShowdown([entry('a', 1, 'Kh Kd')], cards('Ks 9h 4d')), /5장/)
   })
 
-  it('토큰이 중복되면 거부한다', () => {
-    assert.throws(
-      () => judgeShowdown([entry('a', 1, 'Kh Kd'), entry('b', 1, 'Jh 5c')], cards('Ks 9h 4d 2c 7s')),
-      /중복/,
+})
+
+describe('같은 별 수 — 10인 규칙의 0 두 개', () => {
+  const board = cards('Ks 9h 4d 2c 7s')
+
+  it('0 둘끼리는 순서가 없다 — 둘 다 1 보다 약하기만 하면 된다', () => {
+    const result = judgeShowdown(
+      [
+        entry('영a', 0, '9d 3c'), // 원페어 9 — 다른 0 보다 세도 된다
+        entry('영b', 0, 'Jh 5c'), // 하이카드
+        entry('일', 1, 'Kh Kd'), // 트리플 K
+      ],
+      board,
     )
+    assert.equal(result.success, true)
+  })
+
+  it('0 하나라도 1 보다 세면 실패다', () => {
+    const result = judgeShowdown(
+      [entry('영a', 0, 'Jh 5c'), entry('영b', 0, 'Kh Kd'), entry('일', 1, '9d 3c')],
+      board,
+    )
+    assert.equal(result.success, false)
+    assert.equal(result.reveals.find((r) => r.playerId === '일')?.ok, false)
   })
 })

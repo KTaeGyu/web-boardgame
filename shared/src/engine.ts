@@ -18,6 +18,9 @@ import {
   AUTO_CONFIRM_RIVER_MS,
   REVEAL_AWAY_MS,
   REVEAL_TIMEOUT_MS,
+  officialExitChips,
+  tokenValuesFor,
+  type TokenStyle,
   ROUNDS,
   TOKEN_LOCK_MS,
   VAULTS_TO_WIN,
@@ -69,6 +72,8 @@ function err<T>(code: ErrorCode, message: string): Result<T> {
 const OK: Result<null> = { ok: true, value: null }
 
 const FACE_RANKS = new Set(['J', 'Q', 'K'])
+/** 퇴장 칩의 잠금은 토큰 잠금과 같은 표에 둔다. 번호가 겹치지 않게 띄운다. */
+const EXIT_LOCK = 1000
 
 interface Seat {
   id: string
@@ -113,6 +118,10 @@ export interface GameOptions {
    * (연습판·예전 시험이 그 길이다).
    */
   tableReveal?: boolean
+  /** 토큰에 적힌 별 수 — 공식(9·10인은 0 이 낀다) 또는 1..인원수. */
+  tokenStyle?: TokenStyle
+  /** 4라운드 퇴장 칩 수. 없으면 공식 수(7인 1 · 8~9인 2 · 10인 3). */
+  exitChips?: number
   /** 「직접 고르기」에서 판마다 무작위로 더 얹을 도전자 수. */
   randomChallenges?: number
   /** 무작위 도전자를 직전 판을 이겼을 때만 뽑는가. */
@@ -171,6 +180,8 @@ export class Game {
   private readonly autoConfirmRiverMs: number
   private readonly showTakeCounts: boolean
   private readonly tableReveal: boolean
+  private readonly tokenStyle: TokenStyle
+  private readonly exitCount: number
   private readonly variant: PokerVariant
   /**
    * 그 변형의 표. 몇 장을 받고 언제 몇 장이 열리고 무엇으로 손을 만드나.
@@ -207,6 +218,10 @@ export class Game {
   private revealJudged: ShowdownResult | null = null
   /** 아직 묻지 않은 스캔. 마지막 사람 차례가 오면 연다. */
   private pendingScan: ('rank' | 'category')[] = []
+  /** 4라운드 퇴장 칩 — 칩 번호 → 쥔 사람. */
+  private exits = new Map<number, string>()
+  /** 이번 판 결과 공개에서 빠지는 사람. 4라운드가 끝날 때 정해진다. */
+  private exited = new Set<string>()
   private heist = 0
   private vaults = 0
   private alarms = 0
@@ -280,6 +295,9 @@ export class Game {
     this.autoConfirmRiverMs = options.autoConfirmRiverMs ?? AUTO_CONFIRM_RIVER_MS
     this.showTakeCounts = options.showTakeCounts === true
     this.tableReveal = options.tableReveal === true
+    this.tokenStyle = options.tokenStyle ?? 'official'
+    // 결과 공개에 적어도 둘은 남아야 순서가 뜻이 있다.
+    this.exitCount = Math.max(0, Math.min(options.exitChips ?? officialExitChips(players.length), players.length - 2))
     this.variant = options.variant ?? 'texas'
     this.baseRules = VARIANTS[this.variant]
     this.rules = specialRules(
@@ -326,6 +344,38 @@ export class Game {
     return this.seats.map((_, index) => index + 1)
   }
 
+  /** 토큰마다 적힌 별 수. 9·10인 공식 규칙에서만 번호와 다르다. */
+  private get tokenValues(): number[] {
+    return tokenValuesFor(this.seats.length, this.tokenStyle)
+  }
+
+  private valueOf(token: number | null | undefined): number {
+    if (token === null || token === undefined) return -1
+    return this.tokenValues[token - 1] ?? token
+  }
+
+  /** 그 별 수가 적힌 토큰 번호. 여럿이면 첫 것. */
+  private tokenWithValue(value: number): number {
+    const at = this.tokenValues.indexOf(value)
+    return at < 0 ? value : at + 1
+  }
+
+  /** 결과 공개에 서는 사람들, 마지막 라운드 별 수 오름차순. */
+  private showdownSeats(): Seat[] {
+    return this.seats
+      .filter((seat) => !this.exited.has(seat.id))
+      .sort((a, b) => this.valueOf(a.history[3]) - this.valueOf(b.history[3]))
+  }
+
+  private showdownEntry(seat: Seat): ShowdownEntry {
+    return {
+      playerId: seat.id,
+      token: this.valueOf(seat.history[3]),
+      hole: seat.hole,
+      seat: this.seats.indexOf(seat),
+    }
+  }
+
   private has(challenge: ChallengeId): boolean {
     return this.challenges.includes(challenge)
   }
@@ -347,6 +397,8 @@ export class Game {
     this.revealAt = null
     this.revealJudged = null
     this.pendingScan = []
+    this.exits.clear()
+    this.exited.clear()
     this.showdown = null
     this.announcements = []
     // 저절로 발동하는 카드는 「쓸지 말지」를 물을 것이 없으니 이미 쓴 것으로 둔다.
@@ -868,7 +920,7 @@ export class Game {
 
     // 뺏긴 사람에게만 알린다. 공개 상태에는 「없어졌다」만 남아 누가 가져갔는지 모른다.
     if (holder !== undefined) {
-      this.tell(holder, `${this.nameOf(playerId)}님에게 ${token}번 토큰을 뺏겼습니다`, 'warn')
+      this.tell(holder, `${this.nameOf(playerId)}님에게 ${this.valueOf(token)}번 토큰을 뺏겼습니다`, 'warn')
     }
     // 붙박이를 집는 것은 되돌릴 수 없는 선택이다. 집은 뒤에 알아야 할 일은 아니지만,
     // 규칙을 모르고 집었을 때 무슨 일이 벌어졌는지는 알려 준다.
@@ -881,6 +933,31 @@ export class Game {
     seat.takes.set(token, (seat.takes.get(token) ?? 0) + 1)
 
     // 배치가 바뀌면 모두의 확정이 풀린다. 남의 판단이 달라졌을 수 있기 때문이다.
+    for (const s of this.seats) s.ready = false
+    return OK
+  }
+
+  /**
+   * 퇴장 칩을 집는다(4라운드만). 집은 사람은 별 토큰도 그대로 쥐고, 결과 공개에서만 빠진다.
+   * 한 사람이 한 장만 쥔다 — 다른 칩을 집으면 쥐던 것은 가운데로. 쥔 것을 다시 누르면 내려놓는다.
+   */
+  takeExit(playerId: string, id: number): Result<null> {
+    if (this.phase !== 'picking' || this.round !== 4) return err('WRONG_PHASE', '퇴장 칩은 4라운드에만 있습니다.')
+    if (!this.seats.some((s) => s.id === playerId)) return err('NOT_IN_ROOM', '이 판에 참여하고 있지 않습니다.')
+    if (this.isSilenced(playerId)) return err('WRONG_PHASE', '「통신두절」 — 이번 라운드에는 아무것도 할 수 없습니다.')
+    if (!Number.isInteger(id) || id < 1 || id > this.exitCount) return err('INVALID_TOKEN', '없는 칩입니다.')
+    const now = this.now()
+    if (this.isLocked(EXIT_LOCK + id, now)) return err('TOKEN_LOCKED', '방금 움직인 칩입니다.')
+
+    const holder = this.exits.get(id)
+    if (holder === playerId) {
+      this.exits.delete(id)
+    } else {
+      for (const [other, who] of this.exits) if (who === playerId) this.exits.delete(other)
+      if (holder !== undefined) this.tell(holder, `${this.nameOf(playerId)}님에게 퇴장 칩을 뺏겼습니다`, 'warn')
+      this.exits.set(id, playerId)
+    }
+    this.lockedUntil.set(EXIT_LOCK + id, now + this.lockMs)
     for (const s of this.seats) s.ready = false
     return OK
   }
@@ -979,8 +1056,8 @@ export class Game {
 
     // 「통신두절」 — 3라운드에 가장 큰 토큰을 쥔 사람. 정전이 이력을 치우기 전에 정한다.
     if (finished === 3 && this.has(15)) {
-      const top = Math.max(...this.seats.map((seat) => this.tokenOf(seat.id) ?? 0))
-      this.silencedId = this.seats.find((seat) => this.tokenOf(seat.id) === top)?.id ?? null
+      const top = Math.max(...this.seats.map((seat) => this.valueOf(this.tokenOf(seat.id))))
+      this.silencedId = this.seats.find((seat) => this.valueOf(this.tokenOf(seat.id)) === top)?.id ?? null
       if (this.silencedId) {
         this.tell(this.silencedId, `「${CHALLENGES[15].name}」 — 이번 라운드에는 말도 행동도 할 수 없습니다`, 'warn')
       }
@@ -999,6 +1076,7 @@ export class Game {
     }
 
     if (finished === 4) {
+      this.exited = new Set(this.exits.values())
       // 스캔이 걸려 있으면 마지막 사람이 공개하기 전에 답을 정해야 한다.
       // 둘 다 걸려 있으면 둘 다 맞혀야 한다.
       const kinds: ('rank' | 'category')[] = []
@@ -1054,11 +1132,11 @@ export class Game {
     let target: number | null = null
     let fired: ChallengeId | null = null
     if (this.has(3) && flopHasFace) {
-      target = 1
+      target = this.tokenWithValue(1)
       fired = 3
     }
     if (this.has(7) && !flopHasFace) {
-      target = this.seats.length
+      target = this.tokenNumbers.length
       fired = 7
     }
     if (target === null || fired === null) return
@@ -1083,7 +1161,7 @@ export class Game {
    * 화면에서만 가리면, 통신을 들여다보는 것만으로 답을 알 수 있게 된다.
    */
   private beginScan(kinds: ('rank' | 'category')[]): void {
-    const ordered = [...this.seats].sort((a, b) => (a.history[3] ?? 0) - (b.history[3] ?? 0))
+    const ordered = this.showdownSeats()
     const target = ordered[ordered.length - 1]
 
     this.scan = {
@@ -1093,12 +1171,7 @@ export class Game {
     this.phase = 'scanning'
     // 먼저 공개되는 사람들끼리의 순서는 이 시점에 이미 판정할 수 있다.
     this.showdown = judgeShowdown(
-      ordered.slice(0, -1).map((seat) => ({
-        playerId: seat.id,
-        token: seat.history[3] ?? 0,
-        hole: seat.hole,
-        seat: this.seats.indexOf(seat),
-      })),
+      ordered.slice(0, -1).map((seat) => this.showdownEntry(seat)),
       this.community,
       { muscleId: this.muscleId, rules: this.rules, seats: this.seats.length },
     )
@@ -1157,12 +1230,12 @@ export class Game {
 
   /** 마지막 확정 직후. 판정은 미리 해 두고, 화면에는 연 사람 것만 내보낸다. */
   private startReveal(kinds: ('rank' | 'category')[]): void {
-    const ordered = [...this.seats].sort((a, b) => (a.history[3] ?? 0) - (b.history[3] ?? 0))
+    const ordered = this.showdownSeats()
     this.revealOrder = ordered.map((seat) => seat.id)
     this.revealedCount = 0
     this.pendingScan = kinds
     this.revealJudged = judgeShowdown(
-      this.seats.map((seat, at) => ({ playerId: seat.id, token: seat.history[3] ?? 0, hole: seat.hole, seat: at })),
+      ordered.map((seat) => this.showdownEntry(seat)),
       this.community,
       { muscleId: this.muscleId, rules: this.rules, seats: this.seats.length },
     )
@@ -1229,13 +1302,9 @@ export class Game {
   }
 
   private runShowdown(): void {
-    const entries: ShowdownEntry[] = this.seats.map((seat, at) => ({
-      playerId: seat.id,
-      token: seat.history[3] ?? 0,
-      hole: seat.hole,
-      // 토큰 순으로 줄을 세우므로 자리는 따로 실어 보낸다. 공용이 사람마다 다를 수 있다.
-      seat: at,
-    }))
+    // 토큰 순으로 줄을 세우므로 자리는 따로 실어 보낸다. 공용이 사람마다 다를 수 있다.
+    // 퇴장 칩을 쥔 사람은 빠진다.
+    const entries: ShowdownEntry[] = this.showdownSeats().map((seat) => this.showdownEntry(seat))
 
     const judged = judgeShowdown(entries, this.community, {
       muscleId: this.muscleId,
@@ -1257,15 +1326,15 @@ export class Game {
 
   /** 이 토큰을 붙박이로 만든 카드의 이름. 1번은 「소음 감지기」, 마지막 번호는 「환기구」다. */
   private stuckCardName(token: number): string {
-    return token === 1 ? CHALLENGES[2].name : CHALLENGES[6].name
+    return token === this.tokenWithValue(1) ? CHALLENGES[2].name : CHALLENGES[6].name
   }
 
   /** 한 번 주인이 정해지면 바뀌지 않는 토큰. 1~3라운드에만 있다. */
   private stuckTokens(): number[] {
     if (this.round > 3) return []
     const stuck: number[] = []
-    if (this.has(2)) stuck.push(1)
-    if (this.has(6)) stuck.push(this.seats.length)
+    if (this.has(2)) stuck.push(this.tokenWithValue(1))
+    if (this.has(6)) stuck.push(this.tokenNumbers.length)
     return stuck
   }
 
@@ -1293,6 +1362,8 @@ export class Game {
   }
 
   private everyoneHasToken(): boolean {
+    // 4라운드에는 퇴장 칩도 모두 나가야 끝난다.
+    if (this.round === 4 && this.exits.size < this.exitCount) return false
     return this.seats.every((seat) => this.tokenOf(seat.id) !== null)
   }
 
@@ -1421,6 +1492,16 @@ export class Game {
       silencedId: this.silencedId,
       jokerPicking: this.seats.filter((seat) => seat.jokerPick !== null).map((seat) => seat.id),
       reveal: this.revealView(now),
+      tokenValues: this.tokenValues,
+      exitChips:
+        this.phase === 'picking' && this.round === 4
+          ? Array.from({ length: this.exitCount }, (_, index) => ({
+              id: index + 1,
+              holder: this.exits.get(index + 1) ?? null,
+              locked: this.isLocked(EXIT_LOCK + index + 1, now),
+            }))
+          : [],
+      exited: [...this.exited],
       players: this.seats.map((seat, index) => ({
         id: seat.id,
         nickname: seat.nickname,

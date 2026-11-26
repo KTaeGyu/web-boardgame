@@ -3196,3 +3196,44 @@ button.token:hover:not(:disabled) {
   background: rgba(210, 59, 59, 0.2);
   color: #ef6a6a;
 }
+
+/* ── 퇴장 칩(다인원 규칙) ─────────────────── */
+
+.table__exits {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.exit-chip {
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 2px dashed rgba(255, 255, 255, 0.45);
+  background: rgba(0, 0, 0, 0.25);
+  color: #f4f1e8;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.exit-chip--held {
+  border-style: solid;
+  border-color: #c0392b;
+  background: rgba(192, 57, 43, 0.35);
+}
+
+.exit-chip--mine {
+  border-color: var(--gold, #d4a93c);
+}
+
+.exit-chip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.verdict-chip--out {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink-dim, #b9b29f);
+}
