@@ -8,7 +8,7 @@
  * 규칙이 조용히 사라지는 셈이라, 차라리 나오지 않는 편이 낫다.
  */
 
-export const CHALLENGE_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const
+export const CHALLENGE_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] as const
 export type ChallengeId = (typeof CHALLENGE_IDS)[number]
 
 export const SPECIALIST_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const
@@ -82,6 +82,47 @@ export const CHALLENGES: Record<ChallengeId, ExtraCard> = {
     name: '보안 카메라',
     // 포커 방식마다 기본 장수가 달라서 「3장」이라고 못박지 않는다(텍사스 2→3, 오마하 4→5).
     text: '카드를 한 장 더 받습니다. 고를 수 있는 폭이 그만큼 넓어집니다.',
+    ready: true,
+  },
+  /*
+   * 11~17 은 원작 카드가 아니다 — 디럭스 공식 규칙서에도 도전자는 1~10 뿐이고, 팬메이드로
+   * 보이는 카드를 사용자가 넣기로 했다(2026-11-26). 효과 전문은 `docs/도전자-해결사-카드.md`.
+   */
+  11: {
+    id: 11,
+    name: '역주행',
+    text: '공용 카드가 거꾸로 열립니다. 2라운드에 1장, 3라운드에 1장, 4라운드에 3장.',
+    ready: true,
+  },
+  12: { id: 12, name: '불청객', text: '3라운드에 공용 카드가 1장 더 열립니다.', ready: true },
+  13: {
+    id: 13,
+    name: '잔금',
+    text: '카드를 한 장 덜 받고, 나머지 한 장은 2라운드에 받습니다.',
+    ready: true,
+  },
+  14: {
+    id: 14,
+    name: '만능열쇠',
+    text: '덱에 와일드카드 1장이 섞입니다. 와일드카드는 늘 만들 수 있는 가장 높은 족보로 쓰입니다.',
+    ready: true,
+  },
+  15: {
+    id: 15,
+    name: '통신두절',
+    text: '3라운드에 가장 큰 토큰을 가졌던 사람은 4라운드에 말도 행동도 못 합니다. 그 사람의 토큰은 나머지가 정해 줍니다.',
+    ready: true,
+  },
+  16: {
+    id: 16,
+    name: '조커',
+    text: '덱에 조커 2장이 섞입니다. 내 카드로 오면 2장을 뽑아 1장을 고르고, 공용으로 나오면 그 자리에 2장이 겹쳐 놓여 각자 유리한 1장을 씁니다.',
+    ready: true,
+  },
+  17: {
+    id: 17,
+    name: '불청객2',
+    text: '4라운드에 공용 카드가 1장 더 열립니다. (역주행과 함께면 2라운드에)',
     ready: true,
   },
 }
@@ -173,10 +214,25 @@ export const SENSORS: ChallengeId[] = [3, 7]
  * 프로·마스터 시프는 애초에 빠른 접근을 더미에서 뺐다. 고급은 한 판에 한 장이라
  * 겹칠 일이 없다. 겹칠 수 있는 것은 「직접 고르기」뿐이다.
  */
+const CONFLICTS: readonly (readonly [ChallengeId, ChallengeId])[] = [
+  [QUICK_ACCESS, 3],
+  [QUICK_ACCESS, 7],
+  // 역주행은 2라운드에 1장만 연다 — 감지기가 보는 「2라운드 카드」가 뜻을 잃는다.
+  [11, 3],
+  [11, 7],
+  // 급한 도주는 3라운드 토큰을 없앤다 — 통신두절이 고를 사람이 없다.
+  [5, 15],
+]
+
 export function conflictsWith(challenge: ChallengeId): ChallengeId[] {
-  if (challenge === QUICK_ACCESS) return [...SENSORS]
-  return SENSORS.includes(challenge) ? [QUICK_ACCESS] : []
+  return CONFLICTS.flatMap(([a, b]) => (a === challenge ? [b] : b === challenge ? [a] : []))
 }
+
+/**
+ * 공용이 한 줄(텍사스·오마하)일 때만 뜻이 서는 카드. 격자·원·자리 사이에 까는 방식은
+ * 자리마다 뜻이 있어 장수를 바꾸거나 겹쳐 놓을 수 없다.
+ */
+export const ROW_ONLY_CHALLENGES: readonly ChallengeId[] = [11, 12, 16, 17]
 
 /** 이 카드를 지금 고른 것들 위에 얹을 수 있는가. */
 export function canPick(challenge: ChallengeId, picked: readonly ChallengeId[]): boolean {

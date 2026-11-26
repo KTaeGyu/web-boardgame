@@ -36,18 +36,24 @@ class Stack<T> {
     return this.order.length
   }
 
-  draw(): T | null {
-    const next = this.order.shift()
-    if (next === undefined) return null
+  /**
+   * 차례대로 한 장. `ok` 를 못 넘는 카드는 건너뛰되 자리는 지킨다 — 이미 걸린 것과
+   * 부딪히는 카드가 다음 차례에 다시 앞에 서야 더미의 차례가 흐트러지지 않는다.
+   */
+  draw(ok: (item: T) => boolean = () => true): T | null {
+    const index = this.order.findIndex(ok)
+    if (index < 0) return null
+    const [next] = this.order.splice(index, 1)
     this.order.push(next)
     return next
   }
 
   /** 무작위로 한 장. 프로·마스터 시프 모드가 게임 시작 때 쓴다. */
-  drawRandom(rng: () => number): T | null {
-    if (this.order.length === 0) return null
-    const index = Math.floor(rng() * this.order.length)
-    const [picked] = this.order.splice(index, 1)
+  drawRandom(rng: () => number, ok: (item: T) => boolean = () => true): T | null {
+    const candidates = this.order.filter(ok)
+    if (candidates.length === 0) return null
+    const picked = candidates[Math.floor(rng() * candidates.length)]
+    this.order.splice(this.order.indexOf(picked), 1)
     this.order.push(picked)
     return picked
   }
@@ -87,6 +93,8 @@ export class ExtraDealer {
   private readonly specialistRounds: readonly (SpecialistId | null)[]
   /** 지금 몇 번째 판인가. 배치표에서 자리를 짚는 데만 쓴다. */
   private heist = 0
+  /** 이 포커 방식에서 걸 수 있는 도전자인가. */
+  private readonly allowed: (id: ChallengeId) => boolean
 
   constructor(
     mode: GameMode,
@@ -101,19 +109,22 @@ export class ExtraDealer {
       specialistOnLoss?: boolean
       excludedChallenges?: readonly ChallengeId[]
       excludedSpecialists?: readonly SpecialistId[]
+      allowed?: (id: ChallengeId) => boolean
     } = {},
   ) {
     this.mode = mode
     this.rng = rng
-    this.picked = [...picked]
+    this.allowed = options.allowed ?? (() => true)
+    this.picked = picked.filter(this.allowed)
     this.specialistRounds = [...specialistRounds]
 
     // 프로·마스터 시프에서는 「빠른 접근」을 쓰지 않는다. 라운드를 통째로 건너뛰어
     // 다른 카드와 겹칠 때 규칙이 서로 부딪히기 때문이다.
-    const pool =
+    const pool = (
       mode === 'professional' || mode === 'masterThief'
         ? READY_CHALLENGES.filter((id) => id !== QUICK_ACCESS)
         : READY_CHALLENGES
+    ).filter(this.allowed)
     this.challenges = new Stack(pool)
     /*
      * 뽑기에서 뺀 해결사는 뭉치에 아예 넣지 않는다. 뽑고 나서 거르면 그 자리가 비어
@@ -138,9 +149,9 @@ export class ExtraDealer {
 
     if (mode === 'professional') this.permanent = this.challenges.drawRandom(rng)
     if (mode === 'masterThief') {
-      this.standing = [this.challenges.drawRandom(rng), this.challenges.drawRandom(rng)].filter(
-        (id): id is ChallengeId => id !== null,
-      )
+      const first = this.challenges.drawRandom(rng)
+      const second = this.challenges.drawRandom(rng, (id) => id !== first && fits(id, first === null ? [] : [first]))
+      this.standing = [first, second].filter((id): id is ChallengeId => id !== null)
     }
   }
 
@@ -175,7 +186,7 @@ export class ExtraDealer {
       // 매 판 가장 오래된 한 장을 버리고 새 한 장을 받는다. 늘 두 장이다.
       if (lastSuccess !== null) {
         this.standing.shift()
-        const fresh = this.challenges.draw()
+        const fresh = this.challenges.draw((id) => !this.standing.includes(id) && fits(id, this.standing))
         if (fresh !== null) this.standing.push(fresh)
       }
       return { challenges: [...this.standing], specialist: null }
@@ -198,6 +209,7 @@ export class ExtraDealer {
 
     const rest = READY_CHALLENGES.filter(
       (id) =>
+        this.allowed(id) &&
         !standing.includes(id) &&
         // 뽑지 않기로 한 것. 「고른 것」의 반대편이라 후보에서 먼저 빠진다.
         !this.custom.skipChallenges.includes(id) &&
@@ -240,9 +252,15 @@ export class ExtraDealer {
     if (lastSuccess === null) return { challenges: base, specialist: null }
 
     if (lastSuccess) {
-      const drawn = this.challenges.draw()
+      // 프로 모드의 붙박이 한 장과 부딪히는 카드는 이번에는 건너뛴다.
+      const drawn = this.challenges.draw((id) => !base.includes(id) && fits(id, base))
       return { challenges: drawn === null ? base : [...base, drawn], specialist: null }
     }
     return { challenges: base, specialist: this.specialists.draw() }
   }
+}
+
+/** 이미 걸린 것들과 함께 걸 수 있는가. */
+function fits(challenge: ChallengeId, standing: readonly ChallengeId[]): boolean {
+  return !conflictsWith(challenge).some((other) => standing.includes(other))
 }

@@ -1,4 +1,14 @@
-import { NO_SUIT, RANK_VALUE, rankLabel, suitSymbol, type Card, type Rank, type Suit } from '@the-gang/shared'
+import {
+  NO_SUIT,
+  RANK_VALUE,
+  isJoker,
+  isWild,
+  rankLabel,
+  suitSymbol,
+  type Card,
+  type Rank,
+  type Suit,
+} from '@the-gang/shared'
 
 interface Props {
   card?: Card | null
@@ -29,6 +39,21 @@ export function PlayingCard({
 
   if (faceDown || !card) {
     return <div className={classes.join(' ')} style={{ animationDelay: `${delay}ms` }} aria-label="뒷면 카드" />
+  }
+
+  // 만능열쇠의 와일드카드와 조커는 숫자·무늬가 없다. 한눈에 다른 카드로 보여야 한다.
+  if (isWild(card) || isJoker(card)) {
+    classes.push(isWild(card) ? 'card--wild' : 'card--joker')
+    return (
+      <div
+        className={classes.join(' ')}
+        style={{ animationDelay: `${delay}ms` }}
+        aria-label={isWild(card) ? '와일드카드' : '조커'}
+      >
+        <span className="card__rank">{isWild(card) ? '★' : '🃏'}</span>
+        <span className="card__suit card__suit--word">{isWild(card) ? '만능' : '조커'}</span>
+      </div>
+    )
   }
 
   const rank = card[0] as Rank

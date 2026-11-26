@@ -18,6 +18,7 @@ import {
   READY_CHALLENGES,
   READY_SPECIALISTS,
   canPick,
+  challengeFits,
   maxHeists,
   nextHost,
   type ChallengeId,
@@ -323,7 +324,9 @@ export function RoomPage() {
   const enoughPlayers = room.players.length >= MIN_PLAYERS
   const everyoneHere = room.players.every((player) => player.connected)
   /** 무작위로 뽑을 수 있는 도전자가 몇 장 남았나. 고른 것과 뺀 것을 덜어낸 나머지다. */
-  const challengePool = READY_CHALLENGES.filter(
+  // 이 포커 방식에서 뜻이 서는 도전자만 목록에 세운다(역주행·조커 등은 한 줄 공용 전용).
+  const fittingChallenges = READY_CHALLENGES.filter((id) => challengeFits(id, room.settings.variant))
+  const challengePool = fittingChallenges.filter(
     (id) =>
       !room.settings.pickedChallenges.includes(id) && !room.settings.excludedChallenges.includes(id),
   ).length
@@ -597,11 +600,11 @@ export function RoomPage() {
                 <CardPicker
                   label={`모든 판에 걸 카드 (${room.settings.pickedChallenges.length}장)`}
                   hint={
-                    READY_CHALLENGES.some((id) => !canPick(id, room.settings.pickedChallenges))
-                      ? '고른 것이 모든 판에 함께 걸립니다. 「빠른 접근」과 감지기는 함께 걸 수 없어 서로 잠깁니다.'
+                    fittingChallenges.some((id) => !canPick(id, room.settings.pickedChallenges))
+                      ? '고른 것이 모든 판에 함께 걸립니다. 함께 걸 수 없는 카드(빠른 접근·역주행과 감지기, 급한 도주와 통신두절)는 서로 잠깁니다.'
                       : '고른 것이 모든 판에 함께 걸립니다.'
                   }
-                  options={READY_CHALLENGES.map((id) => ({
+                  options={fittingChallenges.map((id) => ({
                     id,
                     name: CHALLENGES[id].name,
                     text: CHALLENGES[id].text,
@@ -694,7 +697,7 @@ export function RoomPage() {
                   label={`뽑기에서 뺄 카드 (${room.settings.excludedChallenges.length}장)`}
                   hint="표시한 카드는 무작위로 뽑히지 않습니다. 위에서 고른 카드는 이미 걸려 있어 뽑기 후보가 아니므로 잠깁니다."
                   tone="exclude"
-                  options={READY_CHALLENGES.map((id) => ({
+                  options={fittingChallenges.map((id) => ({
                     id,
                     name: CHALLENGES[id].name,
                     text: CHALLENGES[id].text,

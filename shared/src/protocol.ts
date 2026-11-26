@@ -432,6 +432,10 @@ export interface ClientToServerEvents {
   /** 토큰을 집는다. 중앙에 있든 남이 쥐고 있든 같은 요청이다. */
   'game:take': (payload: { token: number }, ack: (result: Result<null>) => void) => void
   'game:ready': (payload: { ready: boolean }, ack: (result: Result<null>) => void) => void
+  /** 「통신두절」 — 말 못 하는 사람의 토큰을 대신 집는다. */
+  'game:assignToken': (payload: { token: number }, ack: (result: Result<null>) => void) => void
+  /** 조커 대신 뽑은 두 장 중 하나를 고른다. 조커를 고르면 둘 다 버리고 다시 뽑는다. */
+  'game:pickJoker': (payload: { index: number }, ack: (result: Result<null>) => void) => void
   /** 쇼다운을 보고 다음 판으로 넘어간다. 모두가 눌러야 넘어간다. */
   'game:continue': (ack: (result: Result<null>) => void) => void
   /** 게임이 끝난 뒤 재경기. 한 명이라도 거절하면 모두 대기실로 돌아간다. */
@@ -554,6 +558,8 @@ export interface ServerToClientEvents {
   'game:state': (game: GameView) => void
   /** 내 카드. 나에게만 간다. 판이 바뀌거나 재접속할 때 다시 온다. */
   'game:hand': (payload: { heist: number; hole: Card[] }) => void
+  /** 조커 대신 뽑은 두 장. 나에게만 간다. 고를 것이 없으면 null. */
+  'game:jokerPick': (payload: { cards: Card[] | null }) => void
   /** 사람이 빠져 판을 이어갈 수 없게 됐다. */
   'game:aborted': (payload: GameOverReason) => void
   /**

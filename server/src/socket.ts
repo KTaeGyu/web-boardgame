@@ -188,6 +188,9 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
 
     if (options.hands) {
       for (const player of view.players) sendHand(code, player.id)
+    } else {
+      // 조커는 손패가 바뀌는 어느 길로든 들어온다. 고르는 중인 사람에게는 늘 다시 보낸다.
+      for (const id of view.jokerPicking) sendHand(code, id)
     }
     scheduleUnlock(code, view)
     scheduleAutoConfirm(code, view)
@@ -214,6 +217,7 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
     const hole = game?.handOf(playerId)
     if (!game || !socketId || !hole) return
     io.to(socketId).emit('game:hand', { heist: game.view().heist, hole })
+    io.to(socketId).emit('game:jokerPick', { cards: game.jokerPickOf(playerId) })
   }
 
   /**
@@ -523,6 +527,9 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
        */
       const emote = emoteOf(String(id ?? ''))
       if (!emote) return ack({ ok: false, code: 'INVALID_TOKEN', message: '없는 표현입니다.' })
+      if (games.get(code)?.isSilenced(playerId)) {
+        return ack({ ok: false, code: 'WRONG_PHASE', message: '「통신두절」 — 이번 라운드에는 말할 수 없습니다.' })
+      }
 
       // 도배만 막는다. 사람이 손으로 누르는 속도는 방해하지 않는 값이다.
       const now = Date.now()
@@ -554,6 +561,10 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       const code = playerId ? store.codeOf(playerId) : null
       if (!playerId || !code) {
         return ack({ ok: false, code: 'NOT_IN_ROOM', message: '방에 들어와 있지 않습니다.' })
+      }
+
+      if (games.get(code)?.isSilenced(playerId)) {
+        return ack({ ok: false, code: 'WRONG_PHASE', message: '「통신두절」 — 이번 라운드에는 말할 수 없습니다.' })
       }
 
       const now = Date.now()
@@ -917,6 +928,25 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
         // 붙박이에 막힌 것은 거절이지만 알려줄 것이 있다. 흔들림만으로는 이유가 없다.
         if (result.ok) sendGame(code)
         else sendToasts(code)
+      })
+    })
+
+    socket.on('game:assignToken', ({ token }, ack) => {
+      withGame(ack, (game, code, playerId) => {
+        const result = game.assignToken(playerId, Number(token))
+        ack(result)
+        if (result.ok) sendGame(code)
+        else sendToasts(code)
+      })
+    })
+
+    socket.on('game:pickJoker', ({ index }, ack) => {
+      withGame(ack, (game, code, playerId) => {
+        const result = game.pickJoker(playerId, Number(index))
+        if (!result.ok) return ack(result)
+        ack({ ok: true, value: null })
+        sendGame(code)
+        sendHand(code, playerId)
       })
     })
 

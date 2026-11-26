@@ -56,20 +56,29 @@ export function CommunityBoard({
   focus,
 }: Props) {
   const rules = VARIANTS[game.variant]
-  const total = rules.dealt(4, game.players.length)
+  // 역주행·불청객이 걸리면 장수가 변형 표와 다르다. 판이 알려 준 수가 정본이다.
+  const total = game.communityTotal ?? rules.dealt(4, game.players.length)
   const classes = `${base} ${base}--${rules.layout}`
 
   const card = (index: number) => {
     const value = game.community[index]
     if (!value) return slots ? <CardSlot key={`slot-${index}`} /> : null
-    return (
+    const face = (one: typeof value, at = 0) => (
       <PlayingCard
-        key={value}
-        card={value}
+        key={one}
+        card={one}
         size={size}
-        delay={index * delayStep}
-        highlight={lit?.has(value) ?? false}
+        delay={index * delayStep + at * 60}
+        highlight={lit?.has(one) ?? false}
       />
+    )
+    // 조커가 나온 자리 — 두세 장이 비켜 겹친다. 각자 그중 유리한 한 장을 쓴다.
+    const stack = game.stacked?.find((one) => one.at === index)
+    if (!stack) return face(value)
+    return (
+      <span key={`stack-${index}`} className="card-stack" title="조커 — 겹친 카드 중 한 장을 고를 수 있습니다">
+        {[value, ...stack.cards].map((one, at) => face(one, at))}
+      </span>
     )
   }
 

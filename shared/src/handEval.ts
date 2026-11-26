@@ -7,7 +7,7 @@
  * score 가 완전히 일치하면 그것이 룰북의 true tie 다.
  */
 
-import { type Card, rankLabel, rankValueOf, suitOf } from './cards.ts'
+import { type Card, rankLabel, rankValueOf, rankValueOf as rankValue, suitOf } from './cards.ts'
 
 /** 숫자가 클수록 강하다. 로열 스트레이트 플러시는 별도 카테고리가 아니라 A탑 스트레이트 플러시다. */
 export const HandCategory = {
@@ -254,6 +254,8 @@ export function describeHolding(cards: readonly Card[]): string | null {
  * 앞에 두면 「A 로 시작하는 다섯 장」으로 읽혀 무엇이 이어졌는지가 흐려진다.
  */
 export function orderForReading(cards: readonly Card[]): Card[] {
+  // 만능열쇠의 와일드카드(W*)는 숫자가 없다 — 맨 앞에 세운다.
+  const rankValueOf = (card: Card) => (card[0] === 'W' ? 15 : rankValue(card))
   const count = new Map<number, number>()
   for (const card of cards) {
     const rank = rankValueOf(card)

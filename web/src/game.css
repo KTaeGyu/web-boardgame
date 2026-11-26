@@ -1749,6 +1749,40 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
+/* 만능열쇠의 와일드카드. 어느 카드든 될 수 있어 무늬 색 넷 중 어디에도 속하지 않게 칠한다. */
+.card--wild {
+  background: linear-gradient(150deg, #fff6c9, #f2c94c 55%, #e08e1b);
+  color: #5a3300;
+  border-color: #c98a12;
+}
+
+/* 조커. 손에 남지 않고 바뀌기 전 잠깐만 보인다. */
+.card--joker {
+  background: linear-gradient(150deg, #3a2350, #1d1230);
+  color: #f3e3ff;
+  border-color: #6b4a8f;
+}
+
+.card__suit--word {
+  font-size: 10px;
+  letter-spacing: -0.02em;
+}
+
+/* 조커로 겹친 공용 자리. 비켜 겹쳐 아래 카드의 숫자·무늬가 보이게 한다. */
+.card-stack {
+  display: inline-flex;
+}
+
+.card-stack > .card:not(:first-child) {
+  margin-left: -30px;
+  transform: translateY(8px);
+}
+
+.card-stack > .card--sm:not(:first-child) {
+  margin-left: -24px;
+  transform: translateY(6px);
+}
+
 /* 무늬 없는 J. 다른 카드와 헷갈리지 않도록 색을 달리한다. */
 .card--nosuit {
   background: linear-gradient(160deg, #f0e6c8, #d9c894);
@@ -3021,4 +3055,38 @@ button.token:hover:not(:disabled) {
     padding: 0 10px;
     font-size: 12px;
   }
+}
+
+/* 「통신두절」 — 말 못 하는 사람의 토큰을 대신 정하는 줄. */
+.silenced {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.silenced__label {
+  font-size: 13px;
+  color: var(--muted, #b9b29f);
+}
+
+.silenced__token {
+  min-width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 0, 0, 0.35);
+  background: #c0392b;
+  color: #fff;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.silenced__token.is-on {
+  outline: 3px solid var(--gold, #d4a93c);
+  outline-offset: 1px;
+}
+
+.silenced__token:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

@@ -53,6 +53,12 @@ export const ROUNDS = [1, 2, 3, 4] as const
 export type Round = (typeof ROUNDS)[number]
 
 /** 라운드가 끝났을 때 테이블에 깔려 있어야 할 커뮤니티 카드 수. */
+/** 조커가 공용으로 나와 한 자리에 겹쳐 놓인 카드들. community[at] 밑에 cards 가 더 있다. */
+export interface Stacked {
+  at: number
+  cards: Card[]
+}
+
 export const COMMUNITY_BY_ROUND: Record<Round, number> = { 1: 0, 2: 3, 3: 4, 4: 5 }
 
 export const ROUND_LABEL: Record<Round, string> = {
@@ -199,6 +205,14 @@ export interface GameView {
   round: Round
   phase: GamePhase
   community: Card[]
+  /** 조커로 겹친 공용 자리. 각자 그 자리에서 유리한 한 장을 쓴다. */
+  stacked: Stacked[]
+  /** 이 판 공용이 다 열렸을 때의 장수. 빈 자리를 몇 칸 그릴지 화면이 여기서 안다. */
+  communityTotal: number
+  /** 「통신두절」로 4라운드에 아무것도 못 하는 사람. 그 사람의 토큰은 나머지가 정한다. */
+  silencedId: string | null
+  /** 손에 들어온 조커를 바꾸는 중인 사람들. 모두가 끝내야 확정할 수 있다. */
+  jokerPicking: string[]
   players: GamePlayerView[]
   /** 아직 아무도 가져가지 않은 이번 라운드 토큰. */
   centerTokens: number[]

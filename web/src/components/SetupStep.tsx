@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Card, GameView } from '@the-gang/shared'
+import { isJoker, type Card, type GameView } from '@the-gang/shared'
 
 import { PlayingCard } from './PlayingCard.tsx'
 import { useEscapeBlock } from '../lib/useEscape.ts'
@@ -11,6 +11,9 @@ interface Props {
   hand: Card[]
   onSubmit: (cardIndex?: number) => void
   onDiscard: (cardIndex: number) => void
+  /** 조커 대신 뽑은 두 장. 나에게만 온다. */
+  jokerPick: Card[] | null
+  onJokerPick: (index: number) => void
 }
 
 /**
@@ -19,8 +22,30 @@ interface Props {
  * 「조율가」는 넘길 카드를, 「사기꾼」은 외웠다는 확인을, 「해커」·「잭」은 버릴 카드를 받는다.
  * 셋 다 「내 카드 중 하나를 고른다」는 같은 모양이라 한 자리에서 처리한다.
  */
-export function SetupStep({ game, playerId, hand, onSubmit, onDiscard }: Props) {
+export function SetupStep({ game, playerId, hand, onSubmit, onDiscard, jokerPick, onJokerPick }: Props) {
   const [picked, setPicked] = useState(0)
+
+  if (jokerPick) {
+    const chosen = jokerPick[picked] ?? jokerPick[0]
+    return (
+      <Panel
+        title="조커를 받았습니다"
+        hint="조커는 버리고 두 장을 뽑았습니다. 한 장을 고르면 나머지는 아무도 모르게 버려집니다. 또 조커가 나왔으면, 조커를 고를 때 둘 다 버리고 다시 뽑습니다."
+      >
+        <Cards hand={jokerPick} picked={picked} onPick={setPicked} />
+        <button
+          type="button"
+          className="btn btn--primary btn--block"
+          onClick={() => {
+            onJokerPick(picked)
+            setPicked(0)
+          }}
+        >
+          {isJoker(chosen) ? '둘 다 버리고 다시 뽑기' : '이 카드 갖기'}
+        </button>
+      </Panel>
+    )
+  }
 
   const discarding = game.discardingId === playerId
   const setup = game.phase === 'setup' ? game.setup : null

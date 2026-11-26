@@ -18,6 +18,7 @@ import {
   MIN_PLAYERS,
   POKER_VARIANTS,
   VARIANTS,
+  challengeFits,
   VARIANT_LABEL,
   READY_CHALLENGES,
   READY_SPECIALISTS,
@@ -541,6 +542,9 @@ export class RoomStore {
      * 이미 앉아 있는 사람보다 적은 정원의 변형으로는 바꿀 수 없다. 바꾸는 것이 곧
      * 내보내는 것이 되면, 설정 한 칸이 사람을 쫓아내는 단추가 된다.
      */
+    // 방식을 바꾸면 그 방식에서 뜻이 없는 도전자(역주행·조커 등)는 고른 것·뺀 것에서 걷는다.
+    next.pickedChallenges = next.pickedChallenges.filter((id) => challengeFits(id, next.variant))
+    next.excludedChallenges = next.excludedChallenges.filter((id) => challengeFits(id, next.variant))
     const seatLimit = VARIANTS[next.variant].maxSeats
     if (room.players.length > seatLimit) {
       return err(

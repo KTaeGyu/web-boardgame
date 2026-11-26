@@ -48,6 +48,14 @@ import {
   type PokerVariant,
   VARIANTS,
   type VariantRules,
+  JOKER_CARDS,
+  WILD_CARD,
+  challengeFits,
+  evaluateSpecial,
+  isJoker,
+  isWild,
+  specialRules,
+  type Stacked,
 } from '@the-gang/shared'
 
 import { ExtraDealer } from './extraDealer.ts'
@@ -71,6 +79,8 @@ interface Seat {
   takes: Map<number, number>
   /** history 의 짝 — 확정한 토큰을 그 라운드에 몇 번 가져갔나. */
   takeHistory: (number | null)[]
+  /** 조커를 바꾸려고 뽑은 두 장. 고르기 전까지는 손에 없다. */
+  jokerPick: Card[] | null
   ready: boolean
 }
 
@@ -161,6 +171,8 @@ export class Game {
    * 여기 손댈 곳이 없고, 도전자·해결사 카드도 표 위에서 그대로 돈다.
    */
   private readonly rules: VariantRules
+  /** 도전자 11~17 을 씌우기 전의 변형 표. */
+  private readonly baseRules: VariantRules
   private readonly mode: GameMode
   private readonly vaultsToWin: number
   private readonly alarmsToLose: number
@@ -174,6 +186,12 @@ export class Game {
   private seats: Seat[] = []
   private deck: Card[] = []
   private community: Card[] = []
+  /** 조커로 겹친 공용 자리. */
+  private stacked: Stacked[] = []
+  /** 「통신두절」 — 4라운드에 아무것도 못 하는 사람. */
+  private silencedId: string | null = null
+  /** 「잔금」 — 아직 못 받은 한 장이 있는가. */
+  private owed = false
   private heist = 0
   private vaults = 0
   private alarms = 0
@@ -247,13 +265,19 @@ export class Game {
     this.autoConfirmRiverMs = options.autoConfirmRiverMs ?? AUTO_CONFIRM_RIVER_MS
     this.showTakeCounts = options.showTakeCounts === true
     this.variant = options.variant ?? 'texas'
-    this.rules = VARIANTS[this.variant]
+    this.baseRules = VARIANTS[this.variant]
+    this.rules = specialRules(
+      this.baseRules,
+      () => this.challenges,
+      () => this.stacked,
+    )
     this.mode = options.mode ?? 'basic'
     this.vaultsToWin = options.vaultsToWin ?? VAULTS_TO_WIN
     // 마스터 시프의 경보 2는 모드의 정의라 설정보다 앞선다.
     this.alarmsToLose =
       this.mode === 'masterThief' ? ALARMS_TO_LOSE_MASTER : (options.alarmsToLose ?? ALARMS_TO_LOSE)
-    this.picked = options.pickedChallenges ?? []
+    // 이 포커 방식에서 뜻이 없는 카드는 고른 것이어도 걸지 않는다(화면이 먼저 잠근다).
+    this.picked = (options.pickedChallenges ?? []).filter((id) => challengeFits(id, this.variant))
     this.specialistRounds = options.specialistRounds ?? []
     this.dealing = {
       random: options.randomChallenges ?? 0,
@@ -263,6 +287,7 @@ export class Game {
       specialistOnLoss: options.specialistOnLoss ?? true,
       excludedChallenges: options.excludedChallenges ?? [],
       excludedSpecialists: options.excludedSpecialists ?? [],
+      allowed: (id: ChallengeId) => challengeFits(id, this.variant),
     }
     this.dealer = this.newDealer()
     this.startedAt = this.now()
@@ -274,6 +299,7 @@ export class Game {
       history: [],
       takes: new Map(),
       takeHistory: [],
+      jokerPick: null,
       ready: false,
     }))
     this.startHeist()
@@ -298,6 +324,8 @@ export class Game {
 
     this.phase = 'picking'
     this.community = []
+    this.stacked = []
+    this.silencedId = null
     this.showdown = null
     this.announcements = []
     // 저절로 발동하는 카드는 「쓸지 말지」를 물을 것이 없으니 이미 쓴 것으로 둔다.
@@ -315,13 +343,17 @@ export class Game {
     this.discardingId = null
 
     // 한 판 안에서 같은 카드가 두 번 나오지 않도록 매 판 새 덱을 섞는다.
-    this.deck = shuffle(freshDeck(), this.rng)
-    const holeCount = this.holeCount
+    const extras = [...(this.has(14) ? [WILD_CARD] : []), ...(this.has(16) ? JOKER_CARDS : [])]
+    this.deck = shuffle([...freshDeck(), ...extras], this.rng)
+    // 「잔금」 — 한 장은 2라운드에 받는다.
+    this.owed = this.has(13)
+    const holeCount = this.holeCount - (this.owed ? 1 : 0)
     for (const seat of this.seats) {
       seat.hole = Array.from({ length: holeCount }, () => this.draw())
       seat.history = []
       seat.takes.clear()
       seat.takeHistory = []
+      seat.jokerPick = null
       seat.ready = false
     }
 
@@ -331,6 +363,8 @@ export class Game {
     this.round = this.has(1) ? 2 : 1
     this.firstChipRound = this.round
     this.fillCommunity()
+    if (this.round >= 2) this.payOwed()
+    this.resolveJokers()
 
     // 다 같이 한 번씩 움직여야 하는 해결사가 있으면 토큰보다 그것이 먼저다.
     const setupKind = this.specialist === null ? undefined : SETUP_SPECIALISTS[this.specialist]
@@ -459,7 +493,87 @@ export class Game {
 
   private fillCommunity(): void {
     const quota = this.rules.dealt(this.round, this.seats.length)
-    while (this.community.length < quota) this.community.push(this.draw())
+    while (this.community.length < quota) this.placeCommunity()
+  }
+
+  /**
+   * 공용 한 자리를 연다. 조커가 나오면 그 자리에 두 장이 겹쳐 놓이고, 그 두 장 중에
+   * 또 조커가 있으면 그것도 두 장으로 바뀌어 세 장이 겹친다.
+   */
+  private placeCommunity(): void {
+    const first = this.draw()
+    if (!isJoker(first)) {
+      this.community.push(first)
+      return
+    }
+    const pile: Card[] = []
+    let need = 2
+    while (need > 0) {
+      const card = this.draw()
+      if (isJoker(card)) need += 1
+      else pile.push(card)
+      need -= 1
+    }
+    const at = this.community.length
+    this.community.push(pile[0])
+    this.stacked.push({ at, cards: pile.slice(1) })
+    for (const seat of this.seats) this.tell(seat.id, `「${CHALLENGES[16].name}」 — 공용에 카드가 겹쳐 놓였습니다`)
+  }
+
+  /** 「잔금」 — 미뤄 둔 한 장을 모두에게 준다. */
+  private payOwed(): void {
+    if (!this.owed) return
+    this.owed = false
+    for (const seat of this.seats) {
+      seat.hole.push(this.draw())
+      this.tell(seat.id, `「${CHALLENGES[13].name}」 — 남은 카드 한 장을 받았습니다`)
+    }
+  }
+
+  /**
+   * 손에 조커가 들어온 사람은 그것을 버리고 두 장을 뽑아 고른다.
+   *
+   * 카드가 손에 들어오는 길(딜·잔금·감지기·해결사)이 여럿이라, 상태를 만들 때마다 한 번씩
+   * 쓸어 담는다. 조커가 있다는 사실은 모두에게 알린다(원작 규칙).
+   */
+  private resolveJokers(): void {
+    for (const seat of this.seats) {
+      if (seat.jokerPick !== null || !seat.hole.some(isJoker)) continue
+      seat.hole = seat.hole.filter((card) => !isJoker(card))
+      seat.jokerPick = [this.draw(), this.draw()]
+      this.announcements.push({ playerId: seat.id, text: `${this.nameOf(seat.id)} — 조커를 받았습니다` })
+    }
+  }
+
+  /**
+   * 조커 대신 뽑은 두 장 중 하나를 고른다.
+   *
+   * 고른 것이 조커면 「둘 다 버리고 다시 두 장」이다 — 원작의 「새로 뽑은 것에 또 조커가
+   * 있으면 다른 한 장을 갖거나, 둘 다 버리고 다시 뽑는다」를 한 번의 누름으로 옮겼다.
+   */
+  pickJoker(playerId: string, index: number): Result<{ done: boolean }> {
+    const seat = this.seats.find((s) => s.id === playerId)
+    if (!seat) return err('NOT_IN_ROOM', '이 판에 참여하고 있지 않습니다.')
+    if (!seat.jokerPick) return err('WRONG_PHASE', '바꿀 조커가 없습니다.')
+    const chosen = seat.jokerPick[index]
+    if (chosen === undefined) return err('INVALID_TOKEN', '카드를 골라 주세요.')
+    if (isJoker(chosen)) {
+      seat.jokerPick = [this.draw(), this.draw()]
+      return { ok: true, value: { done: false } }
+    }
+    seat.hole.push(chosen)
+    seat.jokerPick = null
+    return { ok: true, value: { done: true } }
+  }
+
+  /** 조커 대신 뽑은 두 장. 그 사람에게만 간다. */
+  jokerPickOf(playerId: string): Card[] | null {
+    const pick = this.seats.find((s) => s.id === playerId)?.jokerPick
+    return pick ? [...pick] : null
+  }
+
+  private get jokerPending(): boolean {
+    return this.seats.some((seat) => seat.jokerPick !== null)
   }
 
   /** 카드를 받자마자 저절로 밝혀지는 해결사 효과. */
@@ -474,10 +588,13 @@ export class Game {
       }
       // 계산가: 2~10 은 그대로, J·Q·K 는 10, A 는 11.
       const sum = seat.hole.reduce((total, card) => {
+        if (isWild(card) || isJoker(card)) return total
         const value = rankValueOf(card)
         return total + (value === 14 ? 11 : Math.min(value, 10))
       }, 0)
-      return { playerId: seat.id, text: `${names[index]} — 합 ${sum}` }
+      // 와일드카드는 숫자가 없다. 셈에서 빼고 있다는 것만 알린다.
+      const wild = seat.hole.some(isWild) ? ' + 만능' : ''
+      return { playerId: seat.id, text: `${names[index]} — 합 ${sum}${wild}` }
     })
   }
 
@@ -534,10 +651,12 @@ export class Game {
     if (!chosen) return err('INVALID_TOKEN', '이 판에 없는 사람입니다.')
     if (!chosen.connected) return err('INVALID_TOKEN', '자리를 비운 사람은 고를 수 없습니다.')
 
+    if (this.isSilenced(playerId)) return err('WRONG_PHASE', '「통신두절」 — 이번 라운드에는 아무것도 할 수 없습니다.')
+
     const vote = (this.specialistVote ??= { votes: new Map(), decided: null })
     vote.votes.set(playerId, pick)
 
-    const voters = this.seats.filter((s) => s.connected)
+    const voters = this.seats.filter((s) => s.connected && !this.isSilenced(s.id))
     const picks = voters.map((s) => vote.votes.get(s.id))
     const agreed = picks.every((one) => one !== undefined) && new Set(picks).size === 1
     if (agreed) vote.decided = picks[0]!
@@ -653,6 +772,29 @@ export class Game {
    * 먼저 도착한 요청이 이기고, 진 쪽은 잠금에 걸려 거절된다.
    */
   takeToken(playerId: string, token: number): Result<null> {
+    if (this.isSilenced(playerId)) {
+      return err('WRONG_PHASE', '「통신두절」 — 이번 라운드 토큰은 다른 사람들이 정해 줍니다.')
+    }
+    return this.moveToken(playerId, token)
+  }
+
+  /**
+   * 「통신두절」 — 말도 행동도 못 하는 사람의 토큰을 다른 사람이 대신 집어 준다.
+   * 그 사람이 쥔 것을 다시 누르면 가운데로 돌려놓는다. 남의 것을 뺏어다 줄 수도 있다.
+   */
+  assignToken(actorId: string, token: number): Result<null> {
+    if (!this.silencedId || this.round !== 4) return err('WRONG_PHASE', '지금은 대신 정할 사람이 없습니다.')
+    if (!this.seats.some((s) => s.id === actorId)) return err('NOT_IN_ROOM', '이 판에 참여하고 있지 않습니다.')
+    if (actorId === this.silencedId) return err('WRONG_PHASE', '「통신두절」 — 스스로는 정할 수 없습니다.')
+    return this.moveToken(this.silencedId, token)
+  }
+
+  /** 지금 「통신두절」에 걸려 있는가. 대화·감정표현도 이것을 보고 막는다. */
+  isSilenced(playerId: string): boolean {
+    return this.phase === 'picking' && this.round === 4 && this.silencedId === playerId
+  }
+
+  private moveToken(playerId: string, token: number): Result<null> {
     if (this.phase !== 'picking') return err('WRONG_PHASE', '지금은 토큰을 집을 수 없습니다.')
 
     const seat = this.seats.find((s) => s.id === playerId)
@@ -733,9 +875,11 @@ export class Game {
     if (ready && this.discardingId !== null) {
       return err('WRONG_PHASE', '버릴 카드를 고르는 사람이 있습니다.')
     }
+    if (ready && this.jokerPending) return err('WRONG_PHASE', '조커를 바꾸는 사람이 있습니다.')
+    if (this.isSilenced(playerId)) return err('WRONG_PHASE', '「통신두절」 — 이번 라운드에는 아무것도 할 수 없습니다.')
 
     seat.ready = ready
-    if (this.seats.every((s) => s.ready)) this.advanceRound()
+    if (this.seats.every((s) => s.ready || this.isSilenced(s.id))) this.advanceRound()
     return OK
   }
 
@@ -800,12 +944,26 @@ export class Game {
      * 상태로 굳어 있으면, 돌아오지 않는 한 그 판의 해결사가 아무도 못 쓰는 카드가 된다.
      */
     if (!connected && this.specialistVote?.decided === playerId) this.specialistVote = null
+    // 조커를 고르다 나간 사람 때문에 판이 멈추지 않게, 조커가 아닌 첫 장을 대신 쥐여 준다.
+    while (!connected && seat?.jokerPick) {
+      const index = seat.jokerPick.findIndex((card) => !isJoker(card))
+      this.pickJoker(playerId, Math.max(index, 0))
+    }
   }
 
   // ── 진행 ────────────────────────────────────────────────
 
   private advanceRound(): void {
     const finished = this.round
+
+    // 「통신두절」 — 3라운드에 가장 큰 토큰을 쥔 사람. 정전이 이력을 치우기 전에 정한다.
+    if (finished === 3 && this.has(15)) {
+      const top = Math.max(...this.seats.map((seat) => this.tokenOf(seat.id) ?? 0))
+      this.silencedId = this.seats.find((seat) => this.tokenOf(seat.id) === top)?.id ?? null
+      if (this.silencedId) {
+        this.tell(this.silencedId, `「${CHALLENGES[15].name}」 — 이번 라운드에는 말도 행동도 할 수 없습니다`, 'warn')
+      }
+    }
 
     // 이번 라운드에 쥔 토큰을 이력으로 굳힌다. 다음 라운드는 새 색으로 다시 시작한다.
     for (const seat of this.seats) {
@@ -835,6 +993,7 @@ export class Game {
     this.holders.clear()
     this.lockedUntil.clear()
     this.fillCommunity()
+    this.payOwed()
 
     // 「정전」은 지난 라운드 토큰을 치운다. 이력이 남지 않아 기억에 기대야 한다.
     if (this.has(8)) {
@@ -850,6 +1009,7 @@ export class Game {
     // 감지기는 「처음 선언」이 끝난 직후에 친다. 보통 1라운드지만
     // 「빠른 접근」이 걸리면 토큰을 처음 나눈 라운드가 2라운드다.
     if (finished === this.firstChipRound) this.checkSensors()
+    this.resolveJokers()
   }
 
   /**
@@ -954,10 +1114,13 @@ export class Game {
     if (!target || !this.scan) return
 
     question.decided = value
+    // 와일드카드는 가장 높은 족보를 만들 때 된 카드로 센다.
+    const special = evaluateSpecial(this.baseRules, target.hole, this.communityOf(target.id), this.stacked)
+    const hole = target.hole.map((card) => (isWild(card) && special.wildAs ? special.wildAs : card))
     question.correct =
       question.kind === 'rank'
-        ? target.hole.some((card) => rankValueOf(card) === value)
-        : this.rules.evaluate(target.hole, this.communityOf(target.id)).category === value
+        ? hole.some((card) => !isWild(card) && rankValueOf(card) === value)
+        : special.value.category === value
 
     // 물음이 여럿이면 전부 정해져야 공개로 넘어간다.
     if (this.scan.questions.every((q) => q.decided !== null)) this.runShowdown()
@@ -1039,6 +1202,7 @@ export class Game {
     if (this.phase !== 'picking') return false
     // 버릴 카드를 고르는 사람이 있으면 확정 자체가 막혀 있다.
     if (this.discardingId !== null) return false
+    if (this.jokerPending) return false
     return this.everyoneHasToken()
   }
 
@@ -1112,6 +1276,8 @@ export class Game {
     const now = this.now()
     // 상태를 만드는 김에 시계를 맞춘다. 토큰이 오가는 길이 여럿이라 각각에 붙이면
     // 어느 하나를 빠뜨리게 되고, 그 라운드만 시계가 안 도는 모양으로 나타난다.
+    // 손에 들어온 조커는 어느 길로 왔든 여기서 바뀐다.
+    this.resolveJokers()
     this.syncAutoConfirm()
     /*
      * 홀카드를 실어도 되는 단계인가.
@@ -1138,13 +1304,17 @@ export class Game {
       specialistUsed: this.specialistUsed,
       muscleId: this.muscleId,
       announcements: [...this.announcements],
-      holeCount: this.holeCount,
+      holeCount: this.holeCount - (this.owed ? 1 : 0),
       heist: this.heist,
       vaults: this.vaults,
       alarms: this.alarms,
       round: this.round,
       phase: this.phase,
       community: [...this.community],
+      stacked: this.stacked.map((stack) => ({ at: stack.at, cards: [...stack.cards] })),
+      communityTotal: this.rules.dealt(4, this.seats.length),
+      silencedId: this.silencedId,
+      jokerPicking: this.seats.filter((seat) => seat.jokerPick !== null).map((seat) => seat.id),
       players: this.seats.map((seat, index) => ({
         id: seat.id,
         nickname: seat.nickname,

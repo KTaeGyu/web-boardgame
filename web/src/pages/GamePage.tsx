@@ -6,7 +6,7 @@ import {
   ROUND_LABEL,
   TOKEN_LOCK_MS,
   usableCommunity,
-  VARIANTS,
+  rulesForView,
   orderForReading,
   type Card,
   type GamePlayerView,
@@ -93,6 +93,8 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
 
   const [game, setGame] = useState<GameView | null>(null)
   const [hand, setHand] = useState<Card[]>([])
+  /** 조커 대신 뽑은 두 장. 고를 것이 없으면 null. */
+  const [jokerPick, setJokerPick] = useState<Card[] | null>(null)
   const [notice, setNotice] = useState('')
   const [rejected, setRejected] = useState<number | null>(null)
   const [revealed, setRevealed] = useState(0)
@@ -183,7 +185,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
    * 텍사스와 같은 카드를 들고도 답이 다르다. 규칙은 shared 에 한 벌뿐이다.
    */
   const myHolding = useMemo(
-    () => (game ? VARIANTS[game.variant].holding(hand, usableCommunity(game, playerId)) : null),
+    () => (game ? rulesForView(game).holding(hand, usableCommunity(game, playerId)) : null),
     [hand, game, playerId],
   )
 
@@ -318,6 +320,11 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
       dealtHeist.current = payload.heist
       sfx('dealHand')
     }, []),
+  )
+
+  useServerEvent(
+    'game:jokerPick',
+    useCallback((payload: { cards: Card[] | null }) => setJokerPick(payload.cards), []),
   )
 
   useServerEvent(
@@ -1020,7 +1027,10 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
       )}
 
       <footer className="game-actions">
-        {picking && me && (
+        {picking && game.round === 4 && game.silencedId !== null && (
+          <SilencedRow game={game} playerId={playerId} onAssign={(token) => void call('game:assignToken', { token })} />
+        )}
+        {picking && me && !(game.round === 4 && game.silencedId === playerId) && (
           <button
             type="button"
             className={`btn ${me.ready ? '' : 'btn--primary'}`}
@@ -1089,6 +1099,8 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
         hand={hand}
         onSubmit={(cardIndex) => void call('game:setupCard', { cardIndex })}
         onDiscard={(cardIndex) => void call('game:discard', { cardIndex })}
+        jokerPick={jokerPick}
+        onJokerPick={(index) => void call('game:pickJoker', { index })}
       />
 
       <ScanVote
@@ -1180,6 +1192,46 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
 const SCAN_NAME: Record<'rank' | 'category', string> = { rank: '망막', category: '지문' }
 
 /** 판이 실패한 이유. 스캔에 걸렸으면 순서가 맞았어도 실패이므로 그 사실을 알린다. */
+/**
+ * 「통신두절」 4라운드 — 말 못 하는 사람의 토큰을 나머지가 정해 준다.
+ * 그 사람 화면에는 안내만, 다른 사람 화면에는 번호 단추가 선다.
+ */
+function SilencedRow({
+  game,
+  playerId,
+  onAssign,
+}: {
+  game: GameView
+  playerId: string
+  onAssign: (token: number) => void
+}) {
+  const target = game.players.find((player) => player.id === game.silencedId)
+  if (!target) return null
+  if (target.id === playerId) {
+    return <span className="game-actions__status silenced">「통신두절」 — 이번 라운드 토큰은 다른 사람들이 정해 줍니다</span>
+  }
+  const spectator = !game.players.some((player) => player.id === playerId)
+  return (
+    <div className="silenced">
+      <span className="silenced__label">{target.displayName}님의 토큰</span>
+      {game.players.map((_, index) => {
+        const token = index + 1
+        return (
+          <button
+            key={token}
+            type="button"
+            className={`silenced__token ${target.currentToken === token ? 'is-on' : ''}`}
+            disabled={spectator || game.lockedTokens.includes(token)}
+            onClick={() => onAssign(token)}
+          >
+            {token}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function failureText(missed: ('rank' | 'category')[]): string {
   if (missed.length === 0) return '경보가 울렸습니다'
   return `${missed.map((kind) => SCAN_NAME[kind]).join('·')} 스캔에 걸렸습니다!`
@@ -1357,7 +1409,7 @@ function Showdown({
    */
   const lit = new Set<string>(
     hovered && view === 'hand'
-      ? (VARIANTS[game.variant].holding(
+      ? (rulesForView(game).holding(
           reveals.find((one) => one.playerId === hovered)?.hole ?? [],
           usableCommunity(game, hovered),
         )?.used ?? [])
@@ -1459,7 +1511,7 @@ function Showdown({
                   */}
                   {(view === 'combo' && shown
                     ? orderForReading(
-                        VARIANTS[game.variant].holding(reveal.hole, usableCommunity(game, reveal.playerId))
+                        rulesForView(game).holding(reveal.hole, usableCommunity(game, reveal.playerId))
                           ?.used ?? reveal.hole,
                       )
                     : reveal.hole
