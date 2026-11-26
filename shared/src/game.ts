@@ -41,6 +41,26 @@ export const MAX_RANDOM_CHALLENGES = 3
  * 금고와 경보가 하나씩 모자란 채로 맞서면 그다음 판에서 어느 쪽이든 결판난다.
  * 그래서 자리는 딱 「승 + 패 - 1」이고, 그보다 뒤의 자리는 있어도 쓰이지 않는다.
  */
+/** 추가 금고 모듈을 켜면 이겨야 할 금고 수. */
+export const VAULTS_TO_WIN_DELUXE = 5
+
+/**
+ * 금고 카드 다섯 장. 털기에 성공할 때마다 한 장 뒤집고, 토큰 그림이 있는 둘은 다음 판에
+ * 그 라운드 토큰을 「어두운 면」으로 — 처음 집은 뒤로 주인이 바뀌지 않는다.
+ * 1 = 노랑(2라운드), 2 = 주황(3라운드), 3~5 = 효과 없음.
+ */
+export const VAULT_CARD_IDS = [1, 2, 3, 4, 5] as const
+export const VAULT_CARD_DARK: Record<number, 2 | 3 | undefined> = { 1: 2, 2: 3 }
+
+export interface VaultCardsView {
+  /** 지금까지 뒤집힌 금고 카드, 뒤집힌 차례대로. */
+  flipped: number[]
+  /** 아직 더미에 남은 장수. */
+  left: number
+  /** 이번 판에 어두운 면인 라운드. 없으면 null. */
+  darkRound: 2 | 3 | null
+}
+
 export function maxHeists(vaultsToWin: number, alarmsToLose: number): number {
   return vaultsToWin + alarmsToLose - 1
 }
@@ -226,6 +246,8 @@ export interface GameView {
   vaultsToWin: number
   /** 모드에 따라 다르다. 마스터 시프는 2다. */
   alarmsToLose: number
+  /** 추가 금고 모듈. 꺼져 있으면 null. */
+  vaultCards: VaultCardsView | null
   /** 이번 판에 걸려 있는 도전자 카드. 프로 모드는 판 내내 유지되는 것이 하나 더 있다. */
   challenges: ChallengeId[]
   /** 이번 판에 쓸 수 있는 해결사 카드. */

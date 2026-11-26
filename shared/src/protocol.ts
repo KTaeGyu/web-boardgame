@@ -141,6 +141,11 @@ export interface RoomSettings {
    */
   jokers: boolean
   /**
+   * 추가 금고 모듈 — 금고 5개를 열어야 이기고, 성공할 때마다 금고 카드를 한 장 뒤집는다.
+   * 켜면 「직접 고르기」의 금고 수보다 앞선다. 기본은 꺼짐.
+   */
+  vaultCards: boolean
+  /**
    * 토큰 별 수 — 공식(9·10인은 0 이 낀다) 또는 1..인원수. 「직접 고르기」에서만 바뀐다.
    */
   tokenStyle: TokenStyle
@@ -202,6 +207,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   randomChallengesStay: false,
   showTakeCounts: false,
   jokers: false,
+  vaultCards: false,
   tokenStyle: 'official',
   exitChips: null,
   excludedChallenges: [],

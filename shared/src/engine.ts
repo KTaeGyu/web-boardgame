@@ -24,6 +24,9 @@ import {
   ROUNDS,
   TOKEN_LOCK_MS,
   VAULTS_TO_WIN,
+  VAULTS_TO_WIN_DELUXE,
+  VAULT_CARD_DARK,
+  VAULT_CARD_IDS,
   AUTOMATIC_SPECIALISTS,
   CHALLENGES,
   JACK_CARD,
@@ -143,6 +146,8 @@ export interface GameOptions {
    */
   vaultsToWin?: number
   alarmsToLose?: number
+  /** 추가 금고 모듈 — 금고 5개 + 금고 카드. 금고 수 설정보다 앞선다. */
+  vaultCards?: boolean
 }
 
 /** 카드가 특정 한 사람에게만 알려주는 것. 드로어의 그 카드에 적힌다. */
@@ -197,6 +202,13 @@ export class Game {
   private readonly baseRules: VariantRules
   private readonly mode: GameMode
   private readonly vaultsToWin: number
+  private readonly vaultCards: boolean
+  /** 아직 안 뒤집힌 금고 카드. 맨 뒤가 위다. */
+  private vaultDeck: number[] = []
+  private vaultFlipped: number[] = []
+  /** 이번 판·다음 판에 어두운 면인 라운드. */
+  private darkRound: 2 | 3 | null = null
+  private nextDarkRound: 2 | 3 | null = null
   private readonly alarmsToLose: number
   private readonly picked: readonly ChallengeId[]
   private readonly specialistRounds: readonly (SpecialistId | null)[]
@@ -310,7 +322,8 @@ export class Game {
       () => this.stacked,
     )
     this.mode = options.mode ?? 'basic'
-    this.vaultsToWin = options.vaultsToWin ?? VAULTS_TO_WIN
+    this.vaultCards = options.vaultCards === true
+    this.vaultsToWin = this.vaultCards ? VAULTS_TO_WIN_DELUXE : (options.vaultsToWin ?? VAULTS_TO_WIN)
     // 마스터 시프의 경보 2는 모드의 정의라 설정보다 앞선다.
     this.alarmsToLose =
       this.mode === 'masterThief' ? ALARMS_TO_LOSE_MASTER : (options.alarmsToLose ?? ALARMS_TO_LOSE)
@@ -393,6 +406,13 @@ export class Game {
 
   private startHeist(): void {
     this.heist += 1
+    if (this.vaultCards && this.heist === 1) {
+      this.vaultDeck = shuffle([...VAULT_CARD_IDS], this.rng)
+      this.vaultFlipped = []
+      this.nextDarkRound = null
+    }
+    this.darkRound = this.nextDarkRound
+    this.nextDarkRound = null
     const selection = this.dealer.next(this.lastSuccess)
     this.challenges = selection.challenges
     this.specialist = selection.specialist
@@ -1324,23 +1344,43 @@ export class Game {
     const scanOk = this.scan === null || this.scan.questions.every((q) => q.correct === true)
     this.showdown = { ...judged, success: judged.success && scanOk }
     this.lastSuccess = this.showdown.success
-    if (this.showdown.success) this.vaults += 1
-    else this.alarms += 1
+    if (this.showdown.success) {
+      this.vaults += 1
+      this.flipVaultCard()
+    } else this.alarms += 1
 
     this.phase =
       this.vaults >= this.vaultsToWin || this.alarms >= this.alarmsToLose ? 'gameOver' : 'showdown'
+  }
+
+  /** 성공한 털기마다 금고 카드 한 장. 토큰 그림이 있으면 다음 판 그 라운드가 어두운 면이다. */
+  private flipVaultCard(): void {
+    if (!this.vaultCards) return
+    const card = this.vaultDeck.pop()
+    if (card === undefined) return
+    this.vaultFlipped.push(card)
+    const dark = VAULT_CARD_DARK[card] ?? null
+    this.nextDarkRound = dark
+    if (dark === null) return
+    const color = dark === 2 ? '노랑' : '주황'
+    for (const seat of this.seats) {
+      this.tell(seat.id, `금고 카드 — 다음 판 ${color}(${dark}라운드) 토큰은 한 번 집으면 못 옮깁니다`, 'warn')
+    }
   }
 
   // ── 상태 읽기 ───────────────────────────────────────────
 
   /** 이 토큰을 붙박이로 만든 카드의 이름. 1번은 「소음 감지기」, 마지막 번호는 「환기구」다. */
   private stuckCardName(token: number): string {
+    if (this.round === this.darkRound) return '금고 카드'
     return token === this.tokenWithValue(1) ? CHALLENGES[2].name : CHALLENGES[6].name
   }
 
   /** 한 번 주인이 정해지면 바뀌지 않는 토큰. 1~3라운드에만 있다. */
   private stuckTokens(): number[] {
     if (this.round > 3) return []
+    // 금고 카드 — 그 라운드의 토큰 전부.
+    if (this.round === this.darkRound) return [...this.tokenNumbers]
     const stuck: number[] = []
     if (this.has(2)) stuck.push(this.tokenWithValue(1))
     if (this.has(6)) stuck.push(this.tokenNumbers.length)
@@ -1484,6 +1524,9 @@ export class Game {
       mode: this.mode,
       vaultsToWin: this.vaultsToWin,
       alarmsToLose: this.alarmsToLose,
+      vaultCards: this.vaultCards
+        ? { flipped: [...this.vaultFlipped], left: this.vaultDeck.length, darkRound: this.darkRound }
+        : null,
       challenges: [...this.challenges],
       specialist: this.specialist,
       specialistUsed: this.specialistUsed,
