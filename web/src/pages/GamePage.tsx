@@ -12,6 +12,7 @@ import {
   type GamePlayerView,
   type GameView,
   type Round,
+  type ShowdownReveal,
 } from '@the-gang/shared'
 
 import { recordPlay, recordVault, session } from '../lib/auth.ts'
@@ -42,6 +43,7 @@ import { socket } from '../lib/socket.ts'
 // 사람들과 하는 판은 서버에서, 혼자 해보기는 화면 안에서 돈다. 이 화면은 그 차이를 모른다.
 import { call, useServerEvent } from '../lib/transport.ts'
 import { localRunning } from '../lib/localGame.ts'
+import { usePrefs } from '../lib/prefs.ts'
 import { useEscapeBlock, useEscapeFallback } from '../lib/useEscape.ts'
 import { useTokenFlight } from '../lib/useTokenFlight.ts'
 import { useScrollLock } from '../lib/useScrollLock.ts'
@@ -540,6 +542,9 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
   revealsRef.current = game?.showdown?.reveals ?? []
   const successRef = useRef(false)
   successRef.current = game?.showdown?.success ?? false
+  /** 테이블에서 이미 한 사람씩 열었는가. 그랬으면 결과 창은 다시 한 장씩 뒤집지 않는다. */
+  const tableRevealRef = useRef(false)
+  tableRevealRef.current = (game?.reveal ?? null) !== null
   /** 이 판으로 게임까지 끝났는가. 금고가 열린 것과 게임을 이긴 것은 다르다. */
   const outcomeRef = useRef<'win' | 'lose' | null>(null)
   outcomeRef.current = game?.outcome ?? null
@@ -555,11 +560,13 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
     setRevealed(0)
     setFlash(null)
     setFinished(false)
-    if (phase === 'picking' || phase === 'scanning' || revealCount === 0) return
+    if (phase === 'picking' || phase === 'scanning' || phase === 'revealing' || revealCount === 0) return
 
     const at = (ms: number, run: () => void) => timers.current.push(setTimeout(run, ms))
+    const table = tableRevealRef.current
+    if (table) setRevealed(revealCount)
 
-    for (let index = 1; index <= revealCount; index++) {
+    for (let index = 1; !table && index <= revealCount; index++) {
       at(REVEAL_STEP_MS * index, () => {
         setRevealed(index)
         // 첫 사람은 비교할 상대가 없다. 두 번째부터 사슬이 이어졌는지 판정이 선다.
@@ -578,7 +585,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
     }
 
     // 마지막 사람의 판정이 사라진 뒤에 판 전체의 결과를 못박는다.
-    at(REVEAL_STEP_MS * revealCount + VERDICT_MS + FINAL_GAP_MS, () => {
+    at(table ? FINAL_GAP_MS + 300 : REVEAL_STEP_MS * revealCount + VERDICT_MS + FINAL_GAP_MS, () => {
       const success = successRef.current
       setFinished(true)
       sfx(success ? 'vault' : 'alarm')
@@ -600,6 +607,60 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
       timers.current = []
     }
   }, [showdownKey, revealCount, phase])
+
+  /*
+   * 테이블 공개 — 한 사람이 열 때마다 계단 소리와 판정을 띄운다. 마지막 사람은
+   * 곧바로 결과(금고·경보)로 넘어가므로 위의 결과 연출이 맡는다.
+   */
+  const tableRevealed = game?.reveal?.revealed ?? 0
+  const tableReveals = game?.reveal?.reveals
+  const lastTable = useRef(0)
+  useEffect(() => {
+    if (phase !== 'revealing' && phase !== 'scanning') {
+      lastTable.current = phase === 'picking' ? 0 : tableRevealed
+      return
+    }
+    if (tableRevealed <= lastTable.current) return
+    lastTable.current = tableRevealed
+    const index = tableRevealed
+    if (index < 2) {
+      sfx('revealOk', 0)
+      return
+    }
+    const ok = tableReveals?.[index - 1]?.ok ?? true
+    sfx(ok ? 'revealOk' : 'revealBad', index - 1)
+    const key = `t${index}`
+    setFlash({ key, text: ok ? '성공' : '실패', tone: ok ? 'ok' : 'bad' })
+    setTimeout(() => setFlash((current) => (current?.key === key ? null : current)), VERDICT_MS)
+    // tableReveals 는 tableRevealed 와 함께 바뀐다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tableRevealed, phase])
+
+  /** 결과 공개에서 지금 내 차례인가. */
+  const turnId = game?.phase === 'revealing' ? (game.reveal?.order[game.reveal.revealed] ?? null) : null
+  const myTurn = !spectating && turnId === playerId
+  const [prefs] = usePrefs()
+  // 설정에서 켜 두면 내 차례에 1초 뒤 저절로 연다.
+  useEffect(() => {
+    if (!myTurn || !prefs.autoReveal) return
+    const timer = setTimeout(() => void call('game:reveal'), 1000)
+    return () => clearTimeout(timer)
+  }, [myTurn, prefs.autoReveal, tableRevealed])
+
+  /** 지금 차례가 저절로 열리기까지 남은 초. */
+  const revealIn = game?.reveal?.revealIn ?? null
+  const [revealLeft, setRevealLeft] = useState<number | null>(null)
+  useEffect(() => {
+    if (revealIn === null) {
+      setRevealLeft(null)
+      return
+    }
+    const deadline = Date.now() + revealIn
+    const tick = () => setRevealLeft(Math.ceil(Math.max(0, deadline - Date.now()) / 1000))
+    tick()
+    const timer = setInterval(tick, 200)
+    return () => clearInterval(timer)
+  }, [revealIn])
 
   /*
    * 자동 확정까지 남은 시간.
@@ -907,6 +968,8 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
               phase={game.phase}
               holeCount={game.holeCount}
               emote={emotes.live[player.id]}
+              turn={turnId === player.id}
+              result={game.reveal?.reveals.find((one) => one.playerId === player.id)}
               lockedTokens={lockedTokens}
               stuckTokens={game.stuckTokens}
               rejected={rejected}
@@ -967,8 +1030,19 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
       </div>
 
       {me && (
-        <section className={`my-seat ${me.ready ? 'my-seat--ready' : ''}`}>
-          <div className="my-seat__cards">
+        <section
+          className={`my-seat ${me.ready ? 'my-seat--ready' : ''} ${myTurn ? 'my-seat--turn' : ''}`}
+        >
+          {myTurn && (
+            <button type="button" className="my-seat__reveal" onClick={() => void call('game:reveal')}>
+              내 차례 — 카드를 눌러 공개{revealLeft !== null ? ` (${revealLeft})` : ''}
+            </button>
+          )}
+          <div
+            className="my-seat__cards"
+            onClick={myTurn ? () => void call('game:reveal') : undefined}
+            role={myTurn ? 'button' : undefined}
+          >
             {hand.length > 0 ? (
               hand.map((card, index) => (
                 <PlayingCard key={card} card={card} delay={index * 120} highlight={lit.has(card)} />
@@ -983,6 +1057,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
               <EmoteBubble emote={emotes.live[playerId]} />
               {me.displayName} (나)
               {me.ready && <em className="my-seat__ready">확정</em>}
+              <Verdict result={game.reveal?.reveals.find((one) => one.playerId === playerId)} />
               {myHolding && (
                 <button
                   type="button"
@@ -1027,6 +1102,14 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
       )}
 
       <footer className="game-actions">
+        {game.phase === 'revealing' && turnId && (
+          <span className="game-actions__status">
+            {turnId === playerId
+              ? '내 차례입니다 — 내 카드를 눌러 공개하세요'
+              : `${game.players.find((player) => player.id === turnId)?.displayName ?? ''}님이 카드를 여는 차례`}
+            {revealLeft !== null ? ` · ${revealLeft}초` : ''}
+          </span>
+        )}
         {picking && game.round === 4 && game.silencedId !== null && (
           <SilencedRow game={game} playerId={playerId} onAssign={(token) => void call('game:assignToken', { token })} />
         )}
@@ -1232,6 +1315,16 @@ function SilencedRow({
   )
 }
 
+/** 결과 공개에서 연 사람 옆에 붙는 족보와 판정. 첫 사람은 비교할 상대가 없어 판정이 없다. */
+function Verdict({ result }: { result?: ShowdownReveal }) {
+  if (!result) return null
+  return (
+    <span className={`verdict-chip ${result.ok ? 'verdict-chip--ok' : 'verdict-chip--bad'}`}>
+      {result.description} {result.ok ? '✓' : '✗'}
+    </span>
+  )
+}
+
 function failureText(missed: ('rank' | 'category')[]): string {
   if (missed.length === 0) return '경보가 울렸습니다'
   return `${missed.map((kind) => SCAN_NAME[kind]).join('·')} 스캔에 걸렸습니다!`
@@ -1260,6 +1353,10 @@ interface SeatProps {
   holeCount?: number
   /** 지금 이 사람 위에 떠 있는 한 마디. 없으면 아무것도 그리지 않는다. */
   emote?: LiveEmote
+  /** 결과 공개에서 지금 이 사람이 열 차례인가. */
+  turn?: boolean
+  /** 결과 공개에서 이 사람이 연 결과. 열기 전이면 없다. */
+  result?: ShowdownReveal
   tokenRef: (token: number) => (node: HTMLElement | null) => void
   onTakeToken: (token: number) => void
 }
@@ -1276,20 +1373,29 @@ interface SeatProps {
  * 들어갔기 때문이다. 서버 쪽은 고쳤고, 여기서는 조건 자체를 없앤다.
  */
 function PlayerSeat(props: SeatProps) {
-  const { player, holeCount = 2, emote } = props
+  const { player, holeCount = 2, emote, turn = false, result } = props
+  // 결과 공개에서 그 사람이 연 뒤에만 서버가 카드를 실어 보낸다. 그때만 앞면이다.
+  const opened = result && player.hole ? player.hole : null
   return (
-    <div className={`seat ${player.connected ? '' : 'seat--offline'} ${player.ready ? 'seat--ready' : ''}`}>
+    <div
+      className={`seat ${player.connected ? '' : 'seat--offline'} ${player.ready ? 'seat--ready' : ''} ${
+        turn ? 'seat--turn' : ''
+      }`}
+    >
       {/*
         자리 위로 떠오른다. **이름 칸에 두지 않는다** — 그쪽은 긴 이름을 자르려고
         overflow: hidden 이 걸려 있어 말풍선이 통째로 잘린다(실제로 그랬다).
       */}
       <EmoteBubble emote={emote} />
       <div className="seat__cards">
-        {Array.from({ length: holeCount }, (_, index) => (
-          <PlayingCard key={`back-${index}`} card={null} faceDown size="sm" delay={index * 120} />
-        ))}
+        {opened
+          ? opened.map((card, index) => <PlayingCard key={card} card={card} size="sm" flip delay={index * 140} />)
+          : Array.from({ length: holeCount }, (_, index) => (
+              <PlayingCard key={`back-${index}`} card={null} faceDown size="sm" delay={index * 120} />
+            ))}
       </div>
       <span className="seat__name">{player.displayName}</span>
+      <Verdict result={result} />
       <TokenTrack {...props} />
       {!player.connected && <span className="seat__away">자리 비움</span>}
     </div>

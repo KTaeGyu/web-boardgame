@@ -21,6 +21,8 @@ interface Props {
   highlight?: boolean
   /** 뒤로 물릴 카드인지. 족보표에서 족보를 이루지 않는 카드를 어둡게 덮는다. */
   dim?: boolean
+  /** 막 뒤집힌 카드. 결과 공개에서 자리 위의 뒷면이 앞면으로 돌아선다. */
+  flip?: boolean
 }
 
 const RED: Suit[] = ['h', 'd']
@@ -32,8 +34,10 @@ export function PlayingCard({
   delay = 0,
   highlight = false,
   dim = false,
+  flip = false,
 }: Props) {
   const classes = ['card', `card--${size}`, faceDown || !card ? 'card--back' : 'card--face']
+  if (flip && card && !faceDown) classes.push('card--flip')
   if (highlight) classes.push('card--highlight')
   if (dim) classes.push('card--dim')
 

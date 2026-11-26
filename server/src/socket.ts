@@ -135,6 +135,7 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
   const unlockTimers = new Map<string, NodeJS.Timeout>()
   /** 시간이 다 됐을 때 다 같이 확정시키기 위한 타이머. */
   const autoTimers = new Map<string, NodeJS.Timeout>()
+  const revealTimers = new Map<string, NodeJS.Timeout>()
   /** 혼자 해보는 방의 진행자. 봇을 움직이고 안내를 띄운다. */
   const tutorials = new Map<string, Tutorial>()
   /** 사람마다의 최근 말수. 도배를 막는 데만 쓴다. */
@@ -194,6 +195,24 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
     }
     scheduleUnlock(code, view)
     scheduleAutoConfirm(code, view)
+    scheduleReveal(code, view)
+  }
+
+  /** 결과 공개에서 차례가 온 사람이 안 열면 서버가 대신 연다. 판정·시각은 판이 쥔다. */
+  function scheduleReveal(code: string, view: GameView): void {
+    clearTimeout(revealTimers.get(code))
+    revealTimers.delete(code)
+    const left = view.reveal?.revealIn
+    if (left === null || left === undefined) return
+    const timer = setTimeout(() => {
+      revealTimers.delete(code)
+      const game = games.get(code)
+      if (!game) return
+      if (game.autoReveal()) sendGame(code)
+      else scheduleReveal(code, game.view())
+    }, left + 20)
+    timer.unref()
+    revealTimers.set(code, timer)
   }
 
   /**
@@ -334,6 +353,8 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
     unlockTimers.delete(code)
     clearTimeout(autoTimers.get(code))
     autoTimers.delete(code)
+    clearTimeout(revealTimers.get(code))
+    revealTimers.delete(code)
   }
 
   /** 판을 접고 방은 대기실로 되돌린다. 방 자체는 남는다. */
@@ -872,6 +893,7 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
           pickedChallenges: room.settings.pickedChallenges,
           specialistRounds: room.settings.specialistRounds,
           showTakeCounts: room.settings.showTakeCounts,
+          tableReveal: true,
           /*
            * 승·패 수와 무작위 도전자는 「직접 고르기」의 것이다.
            *
@@ -937,6 +959,14 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
         ack(result)
         if (result.ok) sendGame(code)
         else sendToasts(code)
+      })
+    })
+
+    socket.on('game:reveal', (ack) => {
+      withGame(ack, (game, code, playerId) => {
+        const result = game.revealCard(playerId)
+        ack(result)
+        if (result.ok) sendGame(code)
       })
     })
 

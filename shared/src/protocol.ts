@@ -436,6 +436,8 @@ export interface ClientToServerEvents {
   'game:assignToken': (payload: { token: number }, ack: (result: Result<null>) => void) => void
   /** 조커 대신 뽑은 두 장 중 하나를 고른다. 조커를 고르면 둘 다 버리고 다시 뽑는다. */
   'game:pickJoker': (payload: { index: number }, ack: (result: Result<null>) => void) => void
+  /** 결과 공개 — 내 차례에 내 카드를 연다. */
+  'game:reveal': (ack: (result: Result<null>) => void) => void
   /** 쇼다운을 보고 다음 판으로 넘어간다. 모두가 눌러야 넘어간다. */
   'game:continue': (ack: (result: Result<null>) => void) => void
   /** 게임이 끝난 뒤 재경기. 한 명이라도 거절하면 모두 대기실로 돌아간다. */

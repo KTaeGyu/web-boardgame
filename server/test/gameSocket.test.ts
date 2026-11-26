@@ -123,6 +123,22 @@ async function grabAll(people: Awaited<ReturnType<typeof seatThree>>['people']) 
 async function passRound(people: Awaited<ReturnType<typeof seatThree>>['people']) {
   await grabAll(people)
   for (const person of people) unwrap(await call<null>(person.socket, 'game:ready', { ready: true }))
+  await revealAll(people)
+}
+
+/** 마지막 라운드 뒤라면 차례대로 각자 자기 카드를 연다. 아니면 그냥 돌아온다. */
+async function revealAll(people: Awaited<ReturnType<typeof seatThree>>['people']) {
+  for (let step = 0; step < people.length + 1; step++) {
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    const view = people[0].states.at(-1)
+    if (view?.phase !== 'revealing' || !view.reveal) return
+    const turn = view.reveal.order[view.reveal.revealed]
+    const person = people.find((one) => one.playerId === turn)
+    if (!person) return
+    const done = view.reveal.revealed
+    unwrap(await call<null>(person.socket, 'game:reveal'))
+    await waitState(people[0], (v) => v.phase !== 'revealing' || (v.reveal?.revealed ?? 0) > done)
+  }
 }
 
 /** 금고 하나·경보 하나로 줄여 판 하나를 끝까지 굴린다. 끝난 뒤의 갈림길을 재는 자리다. */
@@ -320,7 +336,7 @@ describe('한 판 끝까지', () => {
 
     for (let round = 0; round < 4; round++) await passRound(people)
 
-    const view = await waitState(people[0], (v) => v.phase !== 'picking')
+    const view = await waitState(people[0], (v) => v.phase === 'showdown' || v.phase === 'gameOver')
     assert.notEqual(view.showdown, null)
     assert.equal(view.showdown?.reveals.length, 3)
     for (const player of view.players) assert.equal(player.hole?.length, 2, '쇼다운에서는 모두 공개된다')
@@ -331,7 +347,7 @@ describe('한 판 끝까지', () => {
     const { people, host } = await seatThree()
     unwrap(await call<GameView>(host.socket, 'game:start'))
     for (let round = 0; round < 4; round++) await passRound(people)
-    await waitState(people[0], (v) => v.phase !== 'picking')
+    await waitState(people[0], (v) => v.phase === 'showdown' || v.phase === 'gameOver')
 
     if (people[0].states.at(-1)?.phase === 'gameOver') return // 첫 판에 끝날 수는 없다
 

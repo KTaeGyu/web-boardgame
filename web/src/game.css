@@ -3098,3 +3098,101 @@ button.token:hover:not(:disabled) {
   flex: none;
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35));
 }
+
+/* ── 테이블 공개 ─────────────────────────── */
+
+/* 뒷면이 앞면으로 돌아선다. */
+.card--flip {
+  animation: card-flip 0.5s cubic-bezier(0.3, 0.8, 0.3, 1) backwards;
+}
+
+@keyframes card-flip {
+  from {
+    transform: rotateY(90deg) scale(0.9);
+    filter: brightness(0.6);
+  }
+  to {
+    transform: none;
+    filter: none;
+  }
+}
+
+/* 지금 여는 차례의 자리. 반짝이는 테두리가 돈다. */
+.seat--turn,
+.my-seat--turn {
+  position: relative;
+  border-radius: 12px;
+  animation: turn-glow 1.1s ease-in-out infinite alternate;
+}
+
+.seat--turn::after,
+.my-seat--turn::after {
+  content: '✦';
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  color: var(--gold, #d4a93c);
+  font-size: 16px;
+  pointer-events: none;
+  animation: turn-sparkle 0.9s ease-in-out infinite;
+}
+
+@keyframes turn-glow {
+  from {
+    box-shadow: 0 0 0 2px rgba(212, 169, 60, 0.35), 0 0 10px rgba(212, 169, 60, 0.25);
+  }
+  to {
+    box-shadow: 0 0 0 3px rgba(242, 201, 76, 0.9), 0 0 22px rgba(242, 201, 76, 0.55);
+  }
+}
+
+@keyframes turn-sparkle {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.8) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.25) rotate(20deg);
+  }
+}
+
+.my-seat--turn .my-seat__cards {
+  cursor: pointer;
+}
+
+.my-seat__reveal {
+  align-self: center;
+  margin-bottom: 6px;
+  padding: 6px 14px;
+  border: 1px solid var(--gold, #d4a93c);
+  border-radius: 999px;
+  background: rgba(212, 169, 60, 0.18);
+  color: var(--gold, #d4a93c);
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* 연 사람 옆의 족보와 판정. */
+.verdict-chip {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  animation: card-in 0.3s ease-out backwards;
+}
+
+.verdict-chip--ok {
+  background: rgba(58, 166, 91, 0.2);
+  color: #4cc274;
+}
+
+.verdict-chip--bad {
+  background: rgba(210, 59, 59, 0.2);
+  color: #ef6a6a;
+}

@@ -16,6 +16,8 @@ import {
   ALARMS_TO_LOSE_MASTER,
   AUTO_CONFIRM_MS,
   AUTO_CONFIRM_RIVER_MS,
+  REVEAL_AWAY_MS,
+  REVEAL_TIMEOUT_MS,
   ROUNDS,
   TOKEN_LOCK_MS,
   VAULTS_TO_WIN,
@@ -106,6 +108,11 @@ export interface GameOptions {
   autoConfirmRiverMs?: number
   /** 「가져간 횟수」를 보이는가. */
   showTakeCounts?: boolean
+  /**
+   * 결과를 테이블에서 한 사람씩 열게 하는가. 끄면 마지막 확정과 함께 한꺼번에 판정한다
+   * (연습판·예전 시험이 그 길이다).
+   */
+  tableReveal?: boolean
   /** 「직접 고르기」에서 판마다 무작위로 더 얹을 도전자 수. */
   randomChallenges?: number
   /** 무작위 도전자를 직전 판을 이겼을 때만 뽑는가. */
@@ -163,6 +170,7 @@ export class Game {
   private readonly autoConfirmMs: number
   private readonly autoConfirmRiverMs: number
   private readonly showTakeCounts: boolean
+  private readonly tableReveal: boolean
   private readonly variant: PokerVariant
   /**
    * 그 변형의 표. 몇 장을 받고 언제 몇 장이 열리고 무엇으로 손을 만드나.
@@ -192,6 +200,13 @@ export class Game {
   private silencedId: string | null = null
   /** 「잔금」 — 아직 못 받은 한 장이 있는가. */
   private owed = false
+  /** 테이블 공개 — 여는 차례와 연 사람 수, 다 열었을 때의 판정. */
+  private revealOrder: string[] = []
+  private revealedCount = 0
+  private revealAt: number | null = null
+  private revealJudged: ShowdownResult | null = null
+  /** 아직 묻지 않은 스캔. 마지막 사람 차례가 오면 연다. */
+  private pendingScan: ('rank' | 'category')[] = []
   private heist = 0
   private vaults = 0
   private alarms = 0
@@ -264,6 +279,7 @@ export class Game {
     this.autoConfirmMs = options.autoConfirmMs ?? AUTO_CONFIRM_MS
     this.autoConfirmRiverMs = options.autoConfirmRiverMs ?? AUTO_CONFIRM_RIVER_MS
     this.showTakeCounts = options.showTakeCounts === true
+    this.tableReveal = options.tableReveal === true
     this.variant = options.variant ?? 'texas'
     this.baseRules = VARIANTS[this.variant]
     this.rules = specialRules(
@@ -326,6 +342,11 @@ export class Game {
     this.community = []
     this.stacked = []
     this.silencedId = null
+    this.revealOrder = []
+    this.revealedCount = 0
+    this.revealAt = null
+    this.revealJudged = null
+    this.pendingScan = []
     this.showdown = null
     this.announcements = []
     // 저절로 발동하는 카드는 「쓸지 말지」를 물을 것이 없으니 이미 쓴 것으로 둔다.
@@ -983,7 +1004,8 @@ export class Game {
       const kinds: ('rank' | 'category')[] = []
       if (this.has(4)) kinds.push('rank')
       if (this.has(9)) kinds.push('category')
-      if (kinds.length > 0) this.beginScan(kinds)
+      if (this.tableReveal) this.startReveal(kinds)
+      else if (kinds.length > 0) this.beginScan(kinds)
       else this.runShowdown()
       return
     }
@@ -1123,7 +1145,87 @@ export class Game {
         : special.value.category === value
 
     // 물음이 여럿이면 전부 정해져야 공개로 넘어간다.
-    if (this.scan.questions.every((q) => q.decided !== null)) this.runShowdown()
+    if (!this.scan.questions.every((q) => q.decided !== null)) return
+    if (!this.tableReveal) return this.runShowdown()
+    // 테이블 공개 — 지목된 사람이 이제 자기 카드를 연다.
+    this.showdown = null
+    this.phase = 'revealing'
+    this.armReveal()
+  }
+
+  // ── 테이블 공개 ─────────────────────────────────────────
+
+  /** 마지막 확정 직후. 판정은 미리 해 두고, 화면에는 연 사람 것만 내보낸다. */
+  private startReveal(kinds: ('rank' | 'category')[]): void {
+    const ordered = [...this.seats].sort((a, b) => (a.history[3] ?? 0) - (b.history[3] ?? 0))
+    this.revealOrder = ordered.map((seat) => seat.id)
+    this.revealedCount = 0
+    this.pendingScan = kinds
+    this.revealJudged = judgeShowdown(
+      this.seats.map((seat, at) => ({ playerId: seat.id, token: seat.history[3] ?? 0, hole: seat.hole, seat: at })),
+      this.community,
+      { muscleId: this.muscleId, rules: this.rules, seats: this.seats.length },
+    )
+    this.phase = 'revealing'
+    this.armReveal()
+  }
+
+  /** 지금 차례의 시계를 건다. 자리를 비운 사람이면 짧게 기다린다. */
+  private armReveal(): void {
+    const id = this.revealOrder[this.revealedCount]
+    const seat = this.seats.find((s) => s.id === id)
+    this.revealAt = seat ? this.now() + (seat.connected ? REVEAL_TIMEOUT_MS : REVEAL_AWAY_MS) : null
+  }
+
+  /** 내 차례에 내 카드를 연다. */
+  revealCard(playerId: string): Result<null> {
+    if (this.phase !== 'revealing') return err('WRONG_PHASE', '지금은 카드를 열 때가 아닙니다.')
+    if (this.revealOrder[this.revealedCount] !== playerId) return err('WRONG_PHASE', '아직 내 차례가 아닙니다.')
+    this.stepReveal()
+    return OK
+  }
+
+  /** 시간이 다 됐으면 지금 차례를 대신 연다. 실제로 열었으면 true. */
+  autoReveal(): boolean {
+    if (this.phase !== 'revealing' || this.revealAt === null || this.now() < this.revealAt) return false
+    this.stepReveal()
+    return true
+  }
+
+  private stepReveal(): void {
+    this.revealedCount += 1
+    this.revealAt = null
+    const total = this.revealOrder.length
+    if (this.revealedCount >= total) {
+      this.runShowdown()
+      return
+    }
+    // 마지막 사람만 남았고 스캔이 걸려 있으면, 열기 전에 나머지가 답을 맞힌다.
+    if (this.revealedCount === total - 1 && this.pendingScan.length > 0) {
+      const kinds = this.pendingScan
+      this.pendingScan = []
+      this.beginScan(kinds)
+      return
+    }
+    this.armReveal()
+  }
+
+  private revealView(now: number): GameView['reveal'] {
+    if (!this.tableReveal || this.revealOrder.length === 0) return null
+    const done = this.phase === 'showdown' || this.phase === 'gameOver'
+    const revealed = done ? this.revealOrder.length : this.revealedCount
+    return {
+      order: [...this.revealOrder],
+      revealed,
+      revealIn: this.phase === 'revealing' && this.revealAt !== null ? Math.max(0, this.revealAt - now) : null,
+      reveals: (this.revealJudged?.reveals ?? []).slice(0, revealed),
+    }
+  }
+
+  /** 테이블 공개 중에 이 사람의 카드가 이미 열렸는가. */
+  private isRevealed(playerId: string): boolean {
+    const at = this.revealOrder.indexOf(playerId)
+    return at >= 0 && at < this.revealedCount
   }
 
   private runShowdown(): void {
@@ -1289,6 +1391,9 @@ export class Game {
      */
     const revealed =
       this.phase === 'scanning' || this.phase === 'showdown' || this.phase === 'gameOver'
+    // 테이블 공개는 연 사람 것만 나간다 — 스캔 중에도 마찬가지다.
+    const opened = (id: string) =>
+      this.phase === 'showdown' || this.phase === 'gameOver' || this.isRevealed(id)
     const names = displayNames(this.seats.map((seat) => seat.nickname))
     const stuck = this.stuckTokens()
 
@@ -1315,6 +1420,7 @@ export class Game {
       communityTotal: this.rules.dealt(4, this.seats.length),
       silencedId: this.silencedId,
       jokerPicking: this.seats.filter((seat) => seat.jokerPick !== null).map((seat) => seat.id),
+      reveal: this.revealView(now),
       players: this.seats.map((seat, index) => ({
         id: seat.id,
         nickname: seat.nickname,
@@ -1325,10 +1431,13 @@ export class Game {
         takeCounts: ROUNDS.map((round) => seat.takeHistory[round - 1] ?? null),
         ready: seat.ready,
         // 스캔 중에는 지목된 사람의 카드가 아직 아무 데도 나가지 않는다.
-        hole:
-          revealed && !(this.phase === 'scanning' && seat.id === this.scan?.targetId)
-            ? [...seat.hole]
-            : null,
+        hole: (
+          this.tableReveal && this.revealOrder.length > 0
+            ? opened(seat.id)
+            : revealed && !(this.phase === 'scanning' && seat.id === this.scan?.targetId)
+        )
+          ? [...seat.hole]
+          : null,
       })),
       centerTokens: this.tokenNumbers.filter((token) => !this.holders.has(token)),
       // 붙박이 토큰은 주인이 정해진 뒤로는 만질 수 없으니 잠긴 것으로 보인다.

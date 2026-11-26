@@ -93,7 +93,28 @@ export const AUTO_CONFIRM_RIVER_MS = 5_000
  */
 export const TOKEN_LOCK_MS = 200
 
-export type GamePhase = 'setup' | 'picking' | 'scanning' | 'showdown' | 'gameOver'
+export type GamePhase = 'setup' | 'picking' | 'revealing' | 'scanning' | 'showdown' | 'gameOver'
+
+/** 결과 공개에서 자기 차례에 이만큼 안 열면 저절로 열린다. 판이 멈추지 않게. */
+export const REVEAL_TIMEOUT_MS = 10_000
+/** 차례가 온 사람이 자리를 비웠으면 이만큼만 기다린다. */
+export const REVEAL_AWAY_MS = 1_500
+
+/**
+ * 테이블에서 한 사람씩 여는 결과 공개.
+ *
+ * 1번 토큰부터 차례로 각자 자기 카드를 눌러 연다. 연 사람의 카드만 상태에 실린다.
+ */
+export interface RevealState {
+  /** 여는 차례 — 마지막 라운드 토큰 오름차순. */
+  order: string[]
+  /** 지금까지 연 사람 수. order[revealed] 가 지금 차례다. */
+  revealed: number
+  /** 지금 차례가 저절로 열리기까지 남은 시간(ms). 스캔 중이거나 다 열었으면 null. */
+  revealIn: number | null
+  /** 연 사람들의 판정. 차례대로. */
+  reveals: ShowdownResult['reveals']
+}
 
 /**
  * 카드를 받자마자 다 같이 한 번씩 움직여야 하는 단계.
@@ -213,6 +234,8 @@ export interface GameView {
   silencedId: string | null
   /** 손에 들어온 조커를 바꾸는 중인 사람들. 모두가 끝내야 확정할 수 있다. */
   jokerPicking: string[]
+  /** 테이블에서 한 사람씩 여는 결과 공개. 그 방식이 아닌 판(연습)이면 null. */
+  reveal: RevealState | null
   players: GamePlayerView[]
   /** 아직 아무도 가져가지 않은 이번 라운드 토큰. */
   centerTokens: number[]
