@@ -1723,16 +1723,13 @@
   color: #c02a2a;
 }
 
-/*
- * 네 무늬가 모두 다른 색이다. 계열은 지키고(검정 둘·빨강 둘) 짝끼리는 차고 따뜻한
- * 쪽으로 가른다 — ♣ 는 푸른 먹색, ♦ 는 주황으로 기운 빨강.
- */
+/* 4색 덱 — ♠ 검정 · ♥ 빨강 · ♦ 파랑 · ♣ 초록. 같은 계열로 두면 ♠♣ 가 작은 카드에서 안 갈린다. */
 .card--club {
-  color: #34425a;
+  color: #1d7a3c;
 }
 
 .card--diamond {
-  color: #c2471a;
+  color: #1f5cc4;
 }
 
 /*
@@ -1776,12 +1773,12 @@
 }
 
 .card__suit {
-  font-size: 16px;
+  font-size: 20px;
   line-height: 1;
 }
 
 .card--sm .card__suit {
-  font-size: 12px;
+  font-size: 15px;
 }
 
 @keyframes card-in {
