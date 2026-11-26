@@ -19,7 +19,7 @@ import {
   type PokerVariant,
 } from '@the-gang/shared'
 import { ExtraDealer } from '@the-gang/shared/extraDealer'
-import { Game } from '@the-gang/shared/engine'
+import { Game, type GameOptions } from '@the-gang/shared/engine'
 
 function mulberry32(seed: number): () => number {
   let t = seed >>> 0
@@ -303,5 +303,27 @@ describe('조커', () => {
       for (let round = 0; round < 4; round += 1) passRound(ctx)
       assert.ok(ctx.game.view().showdown)
     }
+  })
+})
+
+describe('공식 조커 모듈(방 설정)', () => {
+  const deckOf = (options: GameOptions) => {
+    const game = new Game('TEST', ['a', 'b', 'c'].map((id) => ({ id, nickname: id, connected: true })), {
+      rng: mulberry32(2),
+      autoConfirmMs: 0,
+      ...options,
+    })
+    const inner = game as unknown as { deck: Card[]; seats: { hole: Card[] }[] }
+    return [...inner.deck, ...inner.seats.flatMap((s) => s.hole)]
+  }
+
+  it('켜면 도전자 없이도 덱에 조커 둘이 섞인다', () => {
+    const cards = deckOf({ mode: 'basic', jokers: true })
+    assert.equal(cards.filter((c) => JOKER_CARDS.includes(c as never)).length, 2)
+    assert.equal(deckOf({ mode: 'basic' }).some((c) => c[0] === 'Z'), false)
+  })
+
+  it('공용이 한 줄이 아니면 켜도 섞이지 않는다', () => {
+    assert.equal(deckOf({ mode: 'basic', jokers: true, variant: 'banana' }).some((c) => c[0] === 'Z'), false)
   })
 })

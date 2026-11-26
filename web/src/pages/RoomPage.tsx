@@ -853,6 +853,25 @@ export function RoomPage() {
             </span>
           </label>
 
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={room.settings.jokers ?? false}
+              disabled={!iAmHost || VARIANTS[room.settings.variant].layout !== 'row'}
+              onChange={(event) => void change({ jokers: event.target.checked })}
+            />
+            <span
+              {...tipOn(
+                '덱에 조커 두 장을 섞습니다. 내 손에 오면 새로 두 장을 받아 하나를 고르고, 공용에 나오면 그 자리에 두 장이 겹쳐 놓여 둘 중 좋은 쪽을 씁니다. 공용 카드가 한 줄인 방식에서만 켤 수 있습니다.',
+              )}
+            >
+              조커 섞기
+              <i className="setting__more" aria-hidden="true">
+                ?
+              </i>
+            </span>
+          </label>
+
           {/*
             정원과 관전 자리는 나란히 선다. 관전은 정원 밖이라 정원이 찬 방에도
             이 자리가 남아 있으면 들어와 볼 수 있다 — 두 수가 함께 보여야 그것이 읽힌다.

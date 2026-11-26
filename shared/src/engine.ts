@@ -113,6 +113,8 @@ export interface GameOptions {
   autoConfirmRiverMs?: number
   /** 「가져간 횟수」를 보이는가. */
   showTakeCounts?: boolean
+  /** 공식 조커 모듈 — 도전자와 상관없이 덱에 조커 둘. */
+  jokers?: boolean
   /**
    * 결과를 테이블에서 한 사람씩 열게 하는가. 끄면 마지막 확정과 함께 한꺼번에 판정한다
    * (연습판·예전 시험이 그 길이다).
@@ -179,6 +181,7 @@ export class Game {
   private readonly autoConfirmMs: number
   private readonly autoConfirmRiverMs: number
   private readonly showTakeCounts: boolean
+  private readonly jokers: boolean
   private readonly tableReveal: boolean
   private readonly tokenStyle: TokenStyle
   private readonly exitCount: number
@@ -294,6 +297,7 @@ export class Game {
     this.autoConfirmMs = options.autoConfirmMs ?? AUTO_CONFIRM_MS
     this.autoConfirmRiverMs = options.autoConfirmRiverMs ?? AUTO_CONFIRM_RIVER_MS
     this.showTakeCounts = options.showTakeCounts === true
+    this.jokers = options.jokers === true
     this.tableReveal = options.tableReveal === true
     this.tokenStyle = options.tokenStyle ?? 'official'
     // 결과 공개에 적어도 둘은 남아야 순서가 뜻이 있다.
@@ -380,6 +384,11 @@ export class Game {
     return this.challenges.includes(challenge)
   }
 
+  /** 덱에 조커가 섞이는가 — 도전자 「조커」이거나 방 설정의 조커 모듈(한 줄 공용일 때만). */
+  private hasJokers(): boolean {
+    return this.has(16) || (this.jokers && this.baseRules.layout === 'row')
+  }
+
   // ── 판 열기 ─────────────────────────────────────────────
 
   private startHeist(): void {
@@ -416,7 +425,7 @@ export class Game {
     this.discardingId = null
 
     // 한 판 안에서 같은 카드가 두 번 나오지 않도록 매 판 새 덱을 섞는다.
-    const extras = [...(this.has(14) ? [WILD_CARD] : []), ...(this.has(16) ? JOKER_CARDS : [])]
+    const extras = [...(this.has(14) ? [WILD_CARD] : []), ...(this.hasJokers() ? JOKER_CARDS : [])]
     this.deck = shuffle([...freshDeck(), ...extras], this.rng)
     // 「잔금」 — 한 장은 2라운드에 받는다.
     this.owed = this.has(13)
@@ -590,7 +599,7 @@ export class Game {
     const at = this.community.length
     this.community.push(pile[0])
     this.stacked.push({ at, cards: pile.slice(1) })
-    for (const seat of this.seats) this.tell(seat.id, `「${CHALLENGES[16].name}」 — 공용에 카드가 겹쳐 놓였습니다`)
+    for (const seat of this.seats) this.tell(seat.id, '조커 — 공용에 카드가 겹쳐 놓였습니다')
   }
 
   /** 「잔금」 — 미뤄 둔 한 장을 모두에게 준다. */

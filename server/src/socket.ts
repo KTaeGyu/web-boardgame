@@ -893,6 +893,7 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
           pickedChallenges: room.settings.pickedChallenges,
           specialistRounds: room.settings.specialistRounds,
           showTakeCounts: room.settings.showTakeCounts,
+          jokers: room.settings.jokers ?? false,
           tableReveal: true,
           /*
            * 승·패 수와 무작위 도전자는 「직접 고르기」의 것이다.

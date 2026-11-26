@@ -136,6 +136,11 @@ export interface RoomSettings {
    */
   showTakeCounts: boolean
   /**
+   * 공식 조커 모듈 — 덱에 조커 두 장을 섞는다(도전자 「조커」와 같은 효과를 늘 건다).
+   * 공용이 한 줄인 방식에서만 뜻이 있다. 기본은 꺼짐.
+   */
+  jokers: boolean
+  /**
    * 토큰 별 수 — 공식(9·10인은 0 이 낀다) 또는 1..인원수. 「직접 고르기」에서만 바뀐다.
    */
   tokenStyle: TokenStyle
@@ -196,6 +201,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   randomChallengesOnWin: false,
   randomChallengesStay: false,
   showTakeCounts: false,
+  jokers: false,
   tokenStyle: 'official',
   exitChips: null,
   excludedChallenges: [],

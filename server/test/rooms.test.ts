@@ -97,6 +97,7 @@ describe('방 만들기', () => {
       randomChallengesOnWin: false,
       randomChallengesStay: false,
       showTakeCounts: false,
+      jokers: false,
       tokenStyle: 'official',
       exitChips: null,
       excludedChallenges: [],
