@@ -45,6 +45,11 @@ interface Props {
    * 쓸 수 있는 두 묶음이 진해진다. 없으면 보는 사람 자리이고, 그것도 없으면 0번이 아래다.
    */
   focus?: string
+  /** 변화 투표 — 공용 카드를 눌러 바꿀 카드를 고른다. 고른 자리는 `picked`. */
+  onPick?: (index: number) => void
+  picked?: number | null
+  /** 방금 바뀐 자리. 반짝인다. */
+  fresh?: readonly number[]
 }
 
 export function CommunityBoard({
@@ -56,6 +61,9 @@ export function CommunityBoard({
   base,
   me,
   focus,
+  onPick,
+  picked = null,
+  fresh,
 }: Props) {
   const rules = VARIANTS[game.variant]
   // 역주행·불청객이 걸리면 장수가 변형 표와 다르다. 판이 알려 준 수가 정본이다.
@@ -176,6 +184,32 @@ export function CommunityBoard({
   }
 
   if (rules.layout !== 'circle') {
+    if (onPick || fresh?.length) {
+      return (
+        <div className={classes}>
+          {Array.from({ length: total }, (_, index) => {
+            const mark = `vote-slot ${picked === index ? 'vote-slot--picked' : ''} ${
+              fresh?.includes(index) ? 'vote-slot--fresh' : ''
+            }`
+            return onPick ? (
+              <button
+                key={`v${index}`}
+                type="button"
+                className={`${mark} vote-slot--open`}
+                onClick={() => onPick(index)}
+                aria-label={`${index + 1}번째 공용 카드 바꾸기`}
+              >
+                {card(index)}
+              </button>
+            ) : (
+              <span key={`v${index}`} className={mark}>
+                {card(index)}
+              </span>
+            )
+          })}
+        </div>
+      )
+    }
     return <div className={classes}>{Array.from({ length: total }, (_, index) => card(index))}</div>
   }
 

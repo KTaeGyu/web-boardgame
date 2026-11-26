@@ -67,6 +67,8 @@ export interface VariantRules {
    * 화면의 조합 보기와 해결사 「도주 운전사」가 쓴다.
    */
   holding(hole: readonly Card[], community: readonly Card[]): Holding | null
+  /** 변화 투표 — 2·3·4라운드 머리에 공용 한 장을 투표로 바꾼다. */
+  changeVote?: boolean
 }
 
 /**
@@ -296,6 +298,9 @@ export function studCards(community: readonly Card[], at: number, seats: number)
   return cards
 }
 
+/** 변화 투표에서 바꿀 수 있는 공용 자리 수. */
+export const VOTE_SLOTS = 5
+
 export const VARIANTS: Record<PokerVariant, VariantRules> = {
   texas: {
     layout: 'row',
@@ -387,6 +392,18 @@ export const VARIANTS: Record<PokerVariant, VariantRules> = {
     maxSeats: 5,
     evaluate: (hole, community) => evaluateBest([...hole, ...community]),
     holding: (hole, community) => bestHolding([...hole, ...community]),
+  },
+  vote: {
+    layout: 'row',
+    holeCount: 2,
+    // 다섯 장이 처음부터 깔리고, 라운드마다 투표로 갈린다.
+    dealt: fixed({ 1: 5, 2: 5, 3: 5, 4: 5 }),
+    communityFor: shared,
+    // 2N + 5 에 바꿈 최악 15장(세 번 · 다섯 장 동률)과 홀 +1 · 감지기 · 해커를 얹어도 10명이면 50장.
+    maxSeats: 10,
+    evaluate: evaluateHoleAndCommunity,
+    holding: (hole, community) => bestHolding([...hole, ...community]),
+    changeVote: true,
   },
 }
 

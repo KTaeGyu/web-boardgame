@@ -19,7 +19,7 @@ import type { GameOverReason, GameView, TokenStyle } from './game.ts'
  * 아직 붙지 않은 변형은 여기 이름을 두지 않는다. 이름만 있고 규칙이 없으면
  * 방 설정에서 고를 수 있는데 판이 안 열리는 자리가 생긴다.
  */
-export const POKER_VARIANTS = ['texas', 'omaha', 'spots', 'circle', 'circleWild', 'banana', 'stud'] as const
+export const POKER_VARIANTS = ['texas', 'omaha', 'spots', 'circle', 'circleWild', 'banana', 'stud', 'vote'] as const
 export type PokerVariant = (typeof POKER_VARIANTS)[number]
 
 export const VARIANT_LABEL: Record<PokerVariant, string> = {
@@ -31,6 +31,7 @@ export const VARIANT_LABEL: Record<PokerVariant, string> = {
   circleWild: '서클잭 (와일드카드)',
   banana: '바나나스플릿',
   stud: '세븐 카드 스터드',
+  vote: '변화 투표',
 }
 
 export const VARIANT_HINT: Record<PokerVariant, string> = {
@@ -45,6 +46,8 @@ export const VARIANT_HINT: Record<PokerVariant, string> = {
     '카드 2장을 받습니다. 공용 카드가 가운데가 아니라 사람과 사람 사이에 3장씩 놓입니다. 내 양옆 두 묶음 6장과 내 카드 2장, 여덟 장 중 다섯 장으로 승부합니다.',
   stud:
     '카드 3장을 받습니다. 공용 카드는 없고, 라운드마다 내 앞에 앞면 카드가 한 장씩 놓여 모두 4장이 됩니다. 내 카드 3장과 내 앞 4장, 일곱 장 중 다섯 장으로 승부합니다.',
+  vote:
+    '카드 2장을 받고 공용 카드 5장이 처음부터 다 깔립니다. 2·3·4라운드가 시작될 때마다 말없이 바꿀 공용 카드 한 장을 함께 고르고, 표가 가장 많은 카드(같으면 그 카드들 모두)를 새 카드로 바꿉니다.',
 }
 
 /** 방 설정. 지금은 기본값 고정으로 시작하고, UI 는 자리만 잡아둔다. */
@@ -461,6 +464,8 @@ export interface ClientToServerEvents {
   'game:pickJoker': (payload: { index: number }, ack: (result: Result<null>) => void) => void
   /** 4라운드 퇴장 칩을 집는다. 쥔 것을 다시 집으면 내려놓는다. */
   'game:takeExit': (payload: { id: number }, ack: (result: Result<null>) => void) => void
+  /** 변화 투표 — 바꿀 공용 카드(0~4)를 고른다. 모두 고르면 그때 바뀐다. */
+  'game:voteChange': (payload: { index: number }, ack: (result: Result<null>) => void) => void
   /** 결과 공개 — 내 차례에 내 카드를 연다. */
   'game:reveal': (ack: (result: Result<null>) => void) => void
   /** 쇼다운을 보고 다음 판으로 넘어간다. 모두가 눌러야 넘어간다. */

@@ -856,6 +856,12 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
   })
 
   const stage = useStage()
+  // 변화 투표에서 내가 고른 자리. 표는 서버가 감추므로 내 것만 여기서 기억한다.
+  const [votePick, setVotePick] = useState<number | null>(null)
+  const voteOpen = game?.changeVote?.open ?? false
+  useEffect(() => {
+    if (!voteOpen) setVotePick(null)
+  }, [voteOpen])
 
   if (notice) {
     return (
@@ -1024,7 +1030,25 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
       */}
       <div className="table-row">
       <section className="table">
-        <CommunityBoard game={game} slots lit={lit} delayStep={90} base="table__community" me={playerId} />
+        {game.changeVote?.open && picking && (
+          <p className="vote-banner">
+            말하지 말고 바꿀 공용 카드 한 장을 누르세요 · {game.changeVote.voted.length} / {game.players.filter((p) => p.connected).length}
+          </p>
+        )}
+        <CommunityBoard
+          game={game}
+          slots
+          lit={lit}
+          delayStep={90}
+          base="table__community"
+          me={playerId}
+          onPick={game.changeVote?.open && picking && !spectating ? (index) => {
+            setVotePick(index)
+            void call('game:voteChange', { index })
+          } : undefined}
+          picked={game.changeVote?.open ? votePick : null}
+          fresh={picking ? game.changeVote?.replaced : undefined}
+        />
 
         {/*
           토큰 번호는 1..인원수이고, **그 자리를 늘 다 그린다.**

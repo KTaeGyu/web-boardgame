@@ -3687,3 +3687,74 @@ button.token:hover:not(:disabled) {
   width: 38px;
   height: 54px;
 }
+
+/* ── 변화 투표 ─────────────────────────── */
+.vote-banner {
+  margin: 0;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #f4f1e8;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.vote-slot {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 9px;
+}
+
+.vote-slot--open {
+  cursor: pointer;
+  transition: translate 0.15s ease;
+}
+
+.vote-slot--open:hover {
+  translate: 0 -6px;
+}
+
+.vote-slot--picked {
+  outline: 3px solid var(--gold, #d4a93c);
+  outline-offset: 3px;
+  translate: 0 -6px;
+}
+
+.vote-slot--fresh > .card {
+  animation: vote-fresh 1.4s ease-out 2;
+}
+
+@keyframes vote-fresh {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 230, 140, 0.9);
+  }
+  100% {
+    box-shadow: 0 0 0 14px rgba(255, 230, 140, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vote-slot--fresh > .card {
+    animation: none;
+  }
+}
+
+/* 판 둘레 자리 — 펠트 위에 서고, 카드는 한 줄로(3장 이상이면 줄여서). */
+.stage__seat {
+  z-index: 2;
+}
+
+.stage__seat .seat__cards {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.stage__seat .seat__cards:has(> :nth-child(3)) .card {
+  zoom: 0.78;
+}
+
+.stage__inner--crowded .stage__seat .seat__cards:has(> :nth-child(3)) .card {
+  zoom: 0.56;
+}

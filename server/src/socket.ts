@@ -966,6 +966,14 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       })
     })
 
+    socket.on('game:voteChange', ({ index }, ack) => {
+      withGame(ack, (game, code, playerId) => {
+        const result = game.voteChange(playerId, Number(index))
+        ack(result)
+        if (result.ok) sendGame(code)
+      })
+    })
+
     socket.on('game:takeExit', ({ id }, ack) => {
       withGame(ack, (game, code, playerId) => {
         const result = game.takeExit(playerId, Number(id))

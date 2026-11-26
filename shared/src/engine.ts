@@ -399,7 +399,49 @@ export class Game {
 
   /** 덱에 조커가 섞이는가 — 도전자 「조커」이거나 방 설정의 조커 모듈(한 줄 공용일 때만). */
   private hasJokers(): boolean {
-    return this.has(16) || (this.jokers && this.baseRules.layout === 'row')
+    return this.has(16) || (this.jokers && this.baseRules.layout === 'row' && !this.baseRules.changeVote)
+  }
+
+  // ── 변화 투표 ───────────────────────────────────────────
+
+  /** 이번 라운드 머리의 투표. 열려 있는 동안은 토큰도 확정도 막힌다. */
+  private changeVotes: Map<string, number> | null = null
+  private changeReplaced: number[] = []
+
+  private openChangeVote(): void {
+    this.changeReplaced = []
+    this.changeVotes = this.baseRules.changeVote && this.round >= 2 ? new Map() : null
+  }
+
+  /** 바꿀 공용 카드에 한 표. 다시 내면 고친다. 접속한 사람이 다 내면 그때 바뀐다. */
+  voteChange(playerId: string, index: number): Result<null> {
+    if (this.phase !== 'picking' || !this.changeVotes) return err('WRONG_PHASE', '지금은 바꿀 카드를 고를 때가 아닙니다.')
+    if (!this.seats.some((s) => s.id === playerId)) return err('NOT_IN_ROOM', '이 판에 참여하고 있지 않습니다.')
+    if (!Number.isInteger(index) || index < 0 || index >= this.community.length) {
+      return err('INVALID_TOKEN', '없는 카드입니다.')
+    }
+    this.changeVotes.set(playerId, index)
+    this.settleChangeVote()
+    return OK
+  }
+
+  private settleChangeVote(): void {
+    const votes = this.changeVotes
+    if (!votes) return
+    const voters = this.seats.filter((seat) => seat.connected)
+    if (voters.length === 0 || !voters.every((seat) => votes.has(seat.id))) return
+    const counts = new Map<number, number>()
+    for (const seat of voters) {
+      const at = votes.get(seat.id)!
+      counts.set(at, (counts.get(at) ?? 0) + 1)
+    }
+    const top = Math.max(...counts.values())
+    const replaced = [...counts.entries()].filter(([, n]) => n === top).map(([at]) => at).sort((a, b) => a - b)
+    for (const at of replaced) this.community[at] = this.draw()
+    this.changeVotes = null
+    this.changeReplaced = replaced
+    const names = replaced.map((at) => `${at + 1}번째`).join(' · ')
+    for (const seat of this.seats) this.tell(seat.id, `변화 투표 — ${names} 공용 카드를 바꿨습니다`)
   }
 
   // ── 판 열기 ─────────────────────────────────────────────
@@ -443,6 +485,8 @@ export class Game {
     this.setup = null
     this.specialistVote = null
     this.discardingId = null
+    this.changeVotes = null
+    this.changeReplaced = []
 
     // 한 판 안에서 같은 카드가 두 번 나오지 않도록 매 판 새 덱을 섞는다.
     const extras = [...(this.has(14) ? [WILD_CARD] : []), ...(this.hasJokers() ? JOKER_CARDS : [])]
@@ -874,6 +918,7 @@ export class Game {
    * 먼저 도착한 요청이 이기고, 진 쪽은 잠금에 걸려 거절된다.
    */
   takeToken(playerId: string, token: number): Result<null> {
+    if (this.changeVotes) return err('WRONG_PHASE', '먼저 바꿀 공용 카드를 고르세요.')
     if (this.isSilenced(playerId)) {
       return err('WRONG_PHASE', '「통신두절」 — 이번 라운드 토큰은 다른 사람들이 정해 줍니다.')
     }
@@ -1066,6 +1111,8 @@ export class Game {
   setConnected(playerId: string, connected: boolean): void {
     const seat = this.seats.find((s) => s.id === playerId)
     if (seat) seat.connected = connected
+    // 나간 사람을 기다리느라 투표가 멈추지 않게, 남은 사람으로 다시 센다.
+    if (!connected) this.settleChangeVote()
     /*
      * 쓰기로 정해진 사람이 자리를 비우면 투표를 통째로 다시 연다. 그 사람만 쓸 수 있는
      * 상태로 굳어 있으면, 돌아오지 않는 한 그 판의 해결사가 아무도 못 쓰는 카드가 된다.
@@ -1123,6 +1170,7 @@ export class Game {
     this.lockedUntil.clear()
     this.fillCommunity()
     this.payOwed()
+    this.openChangeVote()
 
     // 「정전」은 지난 라운드 토큰을 치운다. 이력이 남지 않아 기억에 기대야 한다.
     if (this.has(8)) {
@@ -1524,6 +1572,13 @@ export class Game {
       mode: this.mode,
       vaultsToWin: this.vaultsToWin,
       alarmsToLose: this.alarmsToLose,
+      changeVote: this.baseRules.changeVote
+        ? {
+            open: this.changeVotes !== null,
+            voted: this.changeVotes ? [...this.changeVotes.keys()] : [],
+            replaced: [...this.changeReplaced],
+          }
+        : null,
       vaultCards: this.vaultCards
         ? { flipped: [...this.vaultFlipped], left: this.vaultDeck.length, darkRound: this.darkRound }
         : null,

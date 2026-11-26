@@ -22,7 +22,9 @@ export const isJoker = (card: Card): boolean => card[0] === 'Z'
 
 /** 이 포커 방식에서 이 도전자를 걸 수 있는가. */
 export function challengeFits(challenge: ChallengeId, variant: PokerVariant): boolean {
-  return VARIANTS[variant].layout === 'row' || !ROW_ONLY_CHALLENGES.includes(challenge)
+  const rules = VARIANTS[variant]
+  // 장수를 바꾸는 카드는 공용이 한 줄로 차례차례 깔리는 방식에서만 뜻이 있다.
+  return (rules.layout === 'row' && !rules.changeVote) || !ROW_ONLY_CHALLENGES.includes(challenge)
 }
 
 /** 역주행 — 플롭·턴·리버가 뒤집혀 1 · 1 · 3. */

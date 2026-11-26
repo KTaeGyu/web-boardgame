@@ -248,6 +248,11 @@ export interface GameView {
   alarmsToLose: number
   /** 추가 금고 모듈. 꺼져 있으면 null. */
   vaultCards: VaultCardsView | null
+  /**
+   * 변화 투표. 이 변형이 아니면 null. 표는 모두 낼 때까지 누가 어디에 냈는지 감춘다.
+   * `replaced` 는 이번 라운드에 새로 바뀐 자리(화면이 반짝인다).
+   */
+  changeVote: { open: boolean; voted: string[]; replaced: number[] } | null
   /** 이번 판에 걸려 있는 도전자 카드. 프로 모드는 판 내내 유지되는 것이 하나 더 있다. */
   challenges: ChallengeId[]
   /** 이번 판에 쓸 수 있는 해결사 카드. */
