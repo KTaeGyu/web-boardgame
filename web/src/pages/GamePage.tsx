@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  AUTO_CONFIRM_COUNTDOWN_MS,
   CHALLENGES,
   ROUNDS,
   ROUND_LABEL,
@@ -807,12 +806,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
   const me = game.players.find((player) => player.id === playerId)
   const others = game.players.filter((player) => player.id !== playerId)
   const picking = game.phase === 'picking'
-  /*
-   * 마지막 5초만 크게 센다. 그전에는 발밑의 한 줄로 충분하다 —
-   * 15초 내내 큰 숫자가 떠 있으면 정작 봐야 할 카드와 토큰을 가린다.
-   */
-  const countdown =
-    autoLeft !== null && autoLeft > 0 && autoLeft * 1000 <= AUTO_CONFIRM_COUNTDOWN_MS ? autoLeft : null
+  const countdown = autoLeft !== null && autoLeft > 0 ? autoLeft : null
   /*
    * 내 토큰이 날아가는 중이다.
    *

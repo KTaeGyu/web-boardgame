@@ -15,6 +15,7 @@ import {
   ALARMS_TO_LOSE,
   ALARMS_TO_LOSE_MASTER,
   AUTO_CONFIRM_MS,
+  AUTO_CONFIRM_RIVER_MS,
   ROUNDS,
   TOKEN_LOCK_MS,
   VAULTS_TO_WIN,
@@ -81,12 +82,14 @@ export interface GameOptions {
   /** 「직접 고르기」에서 방장이 고른 해결사 카드. */
   specialistRounds?: readonly (SpecialistId | null)[]
   /**
-   * 모두가 토큰을 쥔 뒤 자동으로 확정되기까지의 시간(ms). 0 이면 재지 않는다.
+   * 모두가 토큰을 쥔 뒤 자동으로 확정되기까지의 시간(ms, 1~3라운드). 0 이면 리버까지 재지 않는다.
    *
    * 연습판이 0 이다 — 안내가 떠 있는 동안 봇이 멈추는데, 시계는 멈추지 않아
    * 읽는 사이에 라운드가 넘어가 버린다.
    */
   autoConfirmMs?: number
+  /** 리버의 자동 확정 시간(ms). */
+  autoConfirmRiverMs?: number
   /** 「직접 고르기」에서 판마다 무작위로 더 얹을 도전자 수. */
   randomChallenges?: number
   /** 무작위 도전자를 직전 판을 이겼을 때만 뽑는가. */
@@ -142,6 +145,7 @@ export class Game {
   private readonly rng: () => number
   private readonly lockMs: number
   private readonly autoConfirmMs: number
+  private readonly autoConfirmRiverMs: number
   private readonly variant: PokerVariant
   /**
    * 그 변형의 표. 몇 장을 받고 언제 몇 장이 열리고 무엇으로 손을 만드나.
@@ -233,6 +237,7 @@ export class Game {
     this.rng = options.rng ?? Math.random
     this.lockMs = options.lockMs ?? TOKEN_LOCK_MS
     this.autoConfirmMs = options.autoConfirmMs ?? AUTO_CONFIRM_MS
+    this.autoConfirmRiverMs = options.autoConfirmRiverMs ?? AUTO_CONFIRM_RIVER_MS
     this.variant = options.variant ?? 'texas'
     this.rules = VARIANTS[this.variant]
     this.mode = options.mode ?? 'basic'
@@ -1012,8 +1017,6 @@ export class Game {
   /** 지금이 시계를 재고 있어야 할 상황인가. */
   private autoConfirmDue(): boolean {
     if (this.autoConfirmMs <= 0) return false
-    // 리버는 재지 않는다. 마지막 선언 뒤가 곧 쇼다운이라 무를 자리가 없다.
-    if (this.round === 4) return false
     if (this.phase !== 'picking') return false
     // 버릴 카드를 고르는 사람이 있으면 확정 자체가 막혀 있다.
     if (this.discardingId !== null) return false
@@ -1023,7 +1026,7 @@ export class Game {
   /**
    * 조건을 다시 보고 시계를 켜거나 끈다. 이미 돌고 있으면 그대로 둔다.
    *
-   * 누가 토큰을 옮기면 그 사람의 손이 잠깐 비므로 시계가 꺼졌다가 다시 15초로 시작한다.
+   * 누가 토큰을 옮기면 그 사람의 손이 잠깐 비므로 시계가 꺼졌다가 처음부터 다시 시작한다.
    * 마음이 바뀐 사람에게 판단할 시간을 도로 주는 것이 맞다.
    */
   private syncAutoConfirm(): void {
@@ -1031,7 +1034,9 @@ export class Game {
       this.autoAt = null
       return
     }
-    if (this.autoAt === null) this.autoAt = this.now() + this.autoConfirmMs
+    if (this.autoAt === null) {
+      this.autoAt = this.now() + (this.round === 4 ? this.autoConfirmRiverMs : this.autoConfirmMs)
+    }
   }
 
   /**

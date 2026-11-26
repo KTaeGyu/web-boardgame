@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
   AUTO_CONFIRM_MS,
+  AUTO_CONFIRM_RIVER_MS,
   CIRCLE_TRIPLES,
   SPOTS_LINES,
   TOKEN_LOCK_MS,
@@ -445,7 +446,7 @@ describe('자동 확정', () => {
     assert.equal(ctx.game.view().autoConfirmIn, null)
   })
 
-  it('모두가 쥐면 15초를 잰다', () => {
+  it('모두가 쥐면 3초를 잰다', () => {
     const ctx = makeGame(3)
     fillTokens(ctx)
     assert.equal(ctx.game.view().autoConfirmIn, AUTO_CONFIRM_MS)
@@ -482,8 +483,8 @@ describe('자동 확정', () => {
   it('토큰이 다시 오가면 시계도 처음부터다', () => {
     const ctx = makeGame(3)
     fillTokens(ctx)
-    ctx.advance(3_000)
-    assert.equal(ctx.game.view().autoConfirmIn, AUTO_CONFIRM_MS - 3_000)
+    ctx.advance(1_000)
+    assert.equal(ctx.game.view().autoConfirmIn, AUTO_CONFIRM_MS - 1_000)
 
     // 쥐고 있던 것을 다시 누르면 내려놓는 것이다. 한 사람의 손이 비는 동안은 재지 않는다.
     assert.equal(ctx.game.takeToken('p3', 3).ok, true)
@@ -494,7 +495,7 @@ describe('자동 확정', () => {
     assert.equal(ctx.game.view().autoConfirmIn, AUTO_CONFIRM_MS)
   })
 
-  it('리버에서는 재지 않는다', () => {
+  it('리버는 5초를 재고, 다 되면 쇼다운으로 간다', () => {
     const ctx = makeGame(3)
     passRound(ctx)
     passRound(ctx)
@@ -502,12 +503,13 @@ describe('자동 확정', () => {
     assert.equal(ctx.game.view().round, 4)
 
     fillTokens(ctx)
-    assert.equal(ctx.game.view().canConfirm, true)
-    assert.equal(ctx.game.view().autoConfirmIn, null)
+    assert.equal(ctx.game.view().autoConfirmIn, AUTO_CONFIRM_RIVER_MS)
 
-    ctx.advance(AUTO_CONFIRM_MS * 2)
+    ctx.advance(AUTO_CONFIRM_RIVER_MS - 1)
     assert.equal(ctx.game.autoConfirm(), false)
-    assert.equal(ctx.game.view().phase, 'picking')
+    ctx.advance(1)
+    assert.equal(ctx.game.autoConfirm(), true)
+    assert.notEqual(ctx.game.view().phase, 'picking')
   })
 
   it('꺼 두면 아예 재지 않는다', () => {
