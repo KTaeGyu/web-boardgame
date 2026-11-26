@@ -3237,3 +3237,363 @@ button.token:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.1);
   color: var(--ink-dim, #b9b29f);
 }
+
+
+/* ══════════════════════════════════════════════════════════
+ * 판을 화면에 꽉 채운다 (2026-11-26).
+ *
+ * 화면 = 위 상태 줄 · 가운데 판 · 아래 내 자리. 페이지는 스크롤하지 않는다.
+ * 판(.stage__inner)은 기준 크기(가로 1000×600 · 세로 600×800)로 짜고 `zoom` 으로
+ * 칸에 맞춘다(lib/stage.ts). 자리는 판 둘레의 호 위에, 나는 늘 판 밖 아래 가운데.
+ * 이 블록은 앞의 규칙을 덮어쓰므로 파일 맨 끝에 있어야 한다.
+ * ══════════════════════════════════════════════════════════ */
+
+.game {
+  max-width: none;
+  margin: 0;
+  grid-template-columns: minmax(0, 1fr);
+  height: var(--app-height, 100dvh);
+  min-height: 0;
+  padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  overflow: hidden;
+  /* 판 가운데를 비추는 빛과 어두운 가장자리. 판 밖도 테이블 방의 일부로 보이게. */
+  background:
+    radial-gradient(ellipse 60% 55% at 50% 48%, rgba(46, 140, 100, 0.22), transparent 72%),
+    radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.32) 100%),
+    var(--bg);
+}
+
+.game-field {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.game-side {
+  display: none;
+}
+
+.game-overlay {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 6;
+  width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.game-overlay > * {
+  pointer-events: auto;
+}
+
+.stage {
+  position: relative;
+  /* 판의 zoom 이 칸 크기를 되밀지 않게 — 칸이 판을 정하지, 판이 칸을 정하지 않는다. */
+  contain: size;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.stage__inner {
+  position: relative;
+  flex: none;
+}
+
+.stage__inner .seats-area {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+}
+
+.stage__inner .seats,
+.stage__inner .seats--chips {
+  display: block;
+  position: absolute;
+  inset: 0;
+}
+
+.stage__seat {
+  position: absolute;
+  translate: -50% -50%;
+  width: 150px;
+  display: flex;
+  justify-content: center;
+}
+
+.stage__seat > .seat {
+  width: 100%;
+}
+
+.stage__inner--crowded .stage__seat {
+  width: 116px;
+}
+
+.stage__inner--crowded .seat {
+  padding: 6px 6px;
+  gap: 4px;
+}
+
+.stage__inner--crowded .seat .card {
+  zoom: 0.72;
+}
+
+.stage__inner--crowded .seat .token {
+  zoom: 0.85;
+}
+
+.stage__inner .seats-view {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  margin: 0;
+}
+
+/* 테이블은 호의 안쪽 칸을 채운다. */
+.stage__inner .table-row {
+  position: absolute;
+  inset: 140px 200px 36px;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+}
+
+.stage__inner .table-row > .table {
+  justify-content: center;
+}
+
+/* 오른쪽 위에 떠 있는 도구 단추(신고·소리·설정·테마)가 상태 줄 끝을 가리지 않게 비켜선다. */
+.game-bar {
+  padding-right: 250px;
+}
+
+.stage__inner--crowded .table-row {
+  inset: 150px 205px 60px;
+}
+
+.stage__inner .table {
+  width: 100%;
+  border-radius: 50% / 50%;
+  border-width: 8px;
+  border-color: #4a2e17;
+  /* 나무 테두리와 펠트 위의 빛 */
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 35%, rgba(255, 255, 255, 0.1), transparent 70%),
+    radial-gradient(ellipse at 50% 40%, #25704f 0%, var(--felt) 50%, var(--felt-dark) 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(212, 169, 60, 0.35),
+    inset 0 0 70px rgba(0, 0, 0, 0.5),
+    0 18px 50px rgba(0, 0, 0, 0.45);
+}
+
+.stage__inner--tall .table-row {
+  inset: 210px 122px 60px;
+}
+
+.stage__inner--tall .stage__seat {
+  width: 112px;
+}
+
+.stage__inner--tall .table {
+  border-radius: 48% / 36%;
+  padding: 26px 14px;
+}
+
+/* 아래 — 내 자리와 확정. 넓으면 옆으로 나란히, 좁으면 위아래. */
+.game-hud {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.game-hud > .my-seat {
+  flex: 0 1 760px;
+  min-width: 0;
+}
+
+.game-hud > .game-actions {
+  flex: none;
+  min-width: 200px;
+}
+
+/* 판 양옆 — 해결사·도전자. 충분히 넓을 때만 선다(좁으면 오른쪽 서랍이 맡는다). */
+@media (min-width: 1100px) {
+  .game-field {
+    grid-template-columns: 170px minmax(0, 1fr) 170px;
+  }
+
+  .game-side {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .game-side .table-side {
+    display: flex;
+  }
+
+  .game-side--left {
+    grid-column: 1;
+  }
+
+  .stage {
+    grid-column: 2;
+  }
+
+  .game-side--right {
+    grid-column: 3;
+  }
+}
+
+@media (min-width: 1500px) {
+  .game-field {
+    grid-template-columns: 210px minmax(0, 1fr) 210px;
+  }
+}
+
+@media (max-width: 1099px) {
+  .stage {
+    grid-row: 1;
+  }
+}
+
+/* 태블릿·좁은 PC — 내 자리와 확정을 위아래로. */
+@media (max-width: 900px) {
+  .game-hud {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .game-hud > .game-actions {
+    min-width: 0;
+  }
+
+  .game-hud > .my-seat {
+    flex: none;
+  }
+}
+
+/* 휴대폰 세로. 붙박이 확정 막대를 흐름 안으로 들인다 — 판이 이미 화면을 다 쓴다. */
+@media (max-width: 640px) {
+  /* 좁으면 도구 단추가 상태 줄 위 한 줄을 따로 쓴다. */
+  .game-bar {
+    padding-right: 12px;
+  }
+
+  .game {
+    padding-top: max(52px, env(safe-area-inset-top));
+    padding-left: max(8px, env(safe-area-inset-left));
+    padding-right: max(8px, env(safe-area-inset-right));
+    gap: 6px;
+  }
+
+  .game-hud .game-actions {
+    position: static;
+    padding: 0;
+    background: none;
+    backdrop-filter: none;
+  }
+
+  .game-hud .my-seat {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+  }
+
+  .game-hud .game-actions .btn {
+    min-height: 48px;
+  }
+
+  /* 대화·감정표현 단추는 내 자리 위, 판의 오른쪽 아래 빈 모서리에 선다. */
+  .game .chat-fab,
+  .game .chat,
+  .game .emote-picker {
+    bottom: calc(176px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .game .chat-peek {
+    bottom: calc(240px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .game .emote-layer {
+    bottom: calc(300px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* 아주 작은 휴대폰 */
+@media (max-width: 360px) {
+  .game-hud .my-seat .card {
+    zoom: 0.85;
+  }
+}
+
+/* 휴대폰 가로 — 높이가 모자라다. 줄을 얇게, 내 자리와 확정은 한 줄로. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .game {
+    gap: 4px;
+    padding-top: max(4px, env(safe-area-inset-top));
+    padding-bottom: max(4px, env(safe-area-inset-bottom));
+  }
+
+  .game-bar {
+    padding: 4px 12px;
+  }
+
+  .game-hud {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .game-hud .my-seat {
+    flex-direction: row;
+    padding: 4px 12px;
+    gap: 12px;
+  }
+
+  .game-hud .my-seat .card {
+    zoom: 0.75;
+  }
+
+  .game-hud .game-actions {
+    position: static;
+    min-width: 160px;
+    padding: 0;
+    background: none;
+    backdrop-filter: none;
+  }
+}
+
+/* 아주 넓은 화면 — 판이 충분히 크니 아래 줄도 넉넉하게. */
+@media (min-width: 1800px) and (min-height: 950px) {
+  .game-hud .my-seat .card {
+    zoom: 1.2;
+  }
+}
+
+/* 상태 줄이 얇아진 만큼 서랍도 위로. */
+@media (min-width: 641px) {
+  .game .drawer {
+    top: 76px;
+  }
+}

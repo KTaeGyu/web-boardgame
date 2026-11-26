@@ -37,6 +37,7 @@ import { CommunityBoard } from '../components/Board.tsx'
 import { CardSlot, PlayingCard } from '../components/PlayingCard.tsx'
 import { Token, TokenBlank, TokenHole, TokenLabels } from '../components/Token.tsx'
 import { useBackIntercept } from '../lib/back.ts'
+import { seatSpots, STAGE, useStage } from '../lib/stage.ts'
 import { getNickname, usePlayerId } from '../lib/identity.ts'
 import { sfx } from '../lib/sfx.ts'
 import { socket } from '../lib/socket.ts'
@@ -854,6 +855,8 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
     },
   })
 
+  const stage = useStage()
+
   if (notice) {
     return (
       <main className="page page--narrow">
@@ -922,6 +925,8 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
         방금 나에게 벌어진 일. 공개 안내(announcements)와 다른 층위라 자리도 다르다 —
         저쪽은 판에 남는 기록이고, 이쪽은 지나가면 그만인 알림이다.
       */}
+      <div className="game-field">
+      <div className="game-overlay">
       {toasts.length > 0 && (
         <div className="toasts" role="status" aria-live="polite">
           {toasts.map((toast) => (
@@ -949,6 +954,22 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
         </p>
       )}
 
+      </div>
+
+      <div className="game-side game-side--left">
+        <TableSpecialist
+          game={game}
+          note={notes.find((n) => n.specialist === game.specialist) ?? null}
+          onUse={specialistUse.start}
+          useLabel={specialistUse.label}
+        />
+      </div>
+
+      <div className="stage" ref={stage.ref}>
+      <div
+        className={`stage__inner stage__inner--${stage.shape} ${others.length >= 6 ? 'stage__inner--crowded' : ''}`}
+        style={{ width: STAGE[stage.shape].width, height: STAGE[stage.shape].height, zoom: stage.zoom }}
+      >
       <div className="seats-area">
         {/* 좁은 화면에서만 보인다. 넓은 화면은 카드도 칩도 이미 다 보인다. */}
         <button
@@ -961,9 +982,9 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
         </button>
 
         <section className={`seats seats--${seatView}`}>
-          {others.map((player) => (
+          {others.map((player, index) => (
+            <div key={player.id} className="stage__seat" style={seatSpots(others.length, stage.shape)[index]}>
             <PlayerSeat
-              key={player.id}
               player={player}
               round={game.round}
               phase={game.phase}
@@ -979,6 +1000,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
               tokenRef={tokenRef}
               onTakeToken={take}
             />
+            </div>
           ))}
         </section>
       </div>
@@ -988,13 +1010,6 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
         무엇이 걸렸는지 매번 드로어를 열어 확인하게 두면 잊은 채로 두는 쪽을 고르게 된다.
       */}
       <div className="table-row">
-        <TableSpecialist
-          game={game}
-          note={notes.find((n) => n.specialist === game.specialist) ?? null}
-          onUse={specialistUse.start}
-          useLabel={specialistUse.label}
-        />
-
       <section className="table">
         <CommunityBoard game={game} slots lit={lit} delayStep={90} base="table__community" me={playerId} />
 
@@ -1048,10 +1063,16 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
           </div>
         )}
       </section>
-
-        <TableChallenges game={game} />
+      </div>
+      </div>
       </div>
 
+      <div className="game-side game-side--right">
+        <TableChallenges game={game} />
+      </div>
+      </div>
+
+      <div className="game-hud">
       {me && (
         <section
           className={`my-seat ${me.ready ? 'my-seat--ready' : ''} ${myTurn ? 'my-seat--turn' : ''}`}
@@ -1155,6 +1176,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
           </span>
         )}
       </footer>
+      </div>
 
       <ExtrasDrawer
         game={game}
