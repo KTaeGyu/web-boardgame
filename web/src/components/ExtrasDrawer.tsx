@@ -9,6 +9,7 @@ import {
   type GameView,
 } from '@the-gang/shared'
 
+import { ChallengeArt } from './ChallengeArt.tsx'
 import { useBackClose, useBackIntercept } from '../lib/back.ts'
 import { useScrollLock } from '../lib/useScrollLock.ts'
 import { useEscape } from '../lib/useEscape.ts'
@@ -168,6 +169,7 @@ export function ExtraTile({ kind, card, status, note, onUse, useLabel = '이 카
         <div className="extra-card__inner">
           <div className="extra-card__face extra-card__front">
             <span className="extra-card__kind">{kind === 'challenge' ? '도전자' : '해결사'}</span>
+            {kind === 'challenge' && <ChallengeArt id={card.id} className="extra-card__art" />}
             <b className="extra-card__name">{card.name}</b>
             {onUse ? (
               <button

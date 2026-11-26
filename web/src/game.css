@@ -3090,3 +3090,11 @@ button.token:hover:not(:disabled) {
   opacity: 0.5;
   cursor: default;
 }
+
+/* 도전자 카드의 픽셀 그림. 칸이 뭉개지지 않게 정수 배로 키운다(12칸 × 5). */
+.extra-card__art {
+  width: 60px;
+  height: 60px;
+  flex: none;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35));
+}
