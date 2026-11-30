@@ -3238,6 +3238,30 @@ button.token:hover:not(:disabled) {
   color: var(--ink-dim, #b9b29f);
 }
 
+/*
+ * 자리 위의 판정은 띄워서 단다 — 자리 칸 안에 끼우면 열리는 순간 자리가 커지며
+ * 카드와 토큰이 밀린다. 아래 테두리에 걸쳐 놓는다.
+ */
+.seat > .verdict-chip {
+  position: absolute;
+  left: 50%;
+  bottom: -11px;
+  translate: -50% 0;
+  margin-left: 0;
+  z-index: 2;
+  backdrop-filter: blur(6px);
+}
+
+/* 내 자리는 이름 줄 바로 위에 띄운다(이름 칸이 기준). */
+.my-seat__name .verdict-chip {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 3px);
+  margin-left: 0;
+  z-index: 2;
+  backdrop-filter: blur(6px);
+}
+
 
 /* ══════════════════════════════════════════════════════════
  * 판을 화면에 꽉 채운다 (2026-11-26).
