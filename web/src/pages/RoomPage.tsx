@@ -1209,7 +1209,7 @@ function LeaveMessage({ isHost, successorName }: { isHost: boolean; successorNam
 const BOT_HELP =
   '빈자리에 봇을 앉혀 사람이 모자란 판을 채웁니다. 뺄 때는 봇 이름 옆 × 를 누릅니다.\n\n' +
   BOT_LEVELS.map((level) => `${BOT_LEVEL_LABEL[level]} — ${BOT_LEVEL_HINT[level]}`).join('\n') +
-  '\n\n봇도 사람처럼 남의 카드를 모르고 토큰만 보고 맞춥니다. 봇이 함께한 게임은 전적과 골드에 들어가지 않습니다.'
+  '\n\n봇도 사람처럼 남의 카드를 모르고 토큰만 보고 맞춥니다. 해결사 카드는 누가 쓸지 표를 내면 봇이 그쪽으로 따라옵니다. 봇이 함께한 게임은 전적과 골드에 들어가지 않습니다.'
 
 function describePlayer(player: PlayerView, me: string): string {
   const parts = [player.displayName]

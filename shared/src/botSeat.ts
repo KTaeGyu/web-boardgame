@@ -27,6 +27,11 @@ export function applyBotAction(game: Game, id: string, action: BotAction): { ok:
     const result = game.submitSetup(id, action.cardIndex)
     return result.ok ? { ok: true, notes: result.value.notes } : { ok: false, notes: [] }
   }
+  if (action.kind === 'useSpecialist') {
+    const { kind: _, ...input } = action
+    const result = game.useSpecialist(id, input)
+    return result.ok ? { ok: true, notes: result.value.note ? [result.value.note] : [] } : { ok: false, notes: [] }
+  }
   if (action.kind === 'discard') {
     const result = game.discard(id, action.cardIndex)
     return result.ok ? { ok: true, notes: result.value.note ? [result.value.note] : [] } : { ok: false, notes: [] }
@@ -34,7 +39,7 @@ export function applyBotAction(game: Game, id: string, action: BotAction): { ok:
   return { ok: plain(game, id, action), notes: [] }
 }
 
-function plain(game: Game, id: string, action: Exclude<BotAction, { kind: 'setup' | 'discard' }>): boolean {
+function plain(game: Game, id: string, action: Exclude<BotAction, { kind: 'setup' | 'discard' | 'useSpecialist' }>): boolean {
   switch (action.kind) {
     case 'take':
       return game.takeToken(id, action.token).ok
@@ -58,6 +63,8 @@ function plain(game: Game, id: string, action: Exclude<BotAction, { kind: 'setup
       return game.pickJoker(id, action.index).ok
     case 'scan':
       return game.voteScan(id, action.question, action.value).ok
+    case 'voteSpecialist':
+      return game.voteSpecialist(id, action.pick).ok
     case 'wait':
       return false
   }

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import type { Card, GameView } from '@the-gang/shared'
 import { BotBrain } from '../src/bot.ts'
 import { Game } from '../src/engine.ts'
+import { applyBotAction, askBot } from '../src/botSeat.ts'
 import { mulberry32, playOne, rate } from './botPlay.ts'
 
 function freshView(): GameView {
@@ -192,6 +193,56 @@ describe('봇 — 규칙 변형', () => {
     assert.equal(target.decide(crafted, ['As', 'Ad'] as Card[]), null, '지목된 사람은 답하지 않는다')
   })
 
+  it('해결사 표는 남이 낸 쪽으로 모으고, 같으면 스스로 나선 사람에게 비켜 준다', () => {
+    const view = freshView()
+    const crafted: GameView = {
+      ...view,
+      specialist: 2,
+      specialistUsed: false,
+      specialistVote: {
+        votes: [
+          { voterId: 'b1', pick: 'b1' },
+          { voterId: 'b2', pick: 'b1' },
+          { voterId: 'b3', pick: 'b3' },
+        ],
+        decided: null,
+      },
+    }
+    assert.deepEqual(decideOnce(crafted, ['7h', '6s']), { kind: 'voteSpecialist', pick: 'b3' })
+    const decided: GameView = { ...crafted, specialistVote: { votes: [], decided: 'b1' } }
+    assert.deepEqual(decideOnce(decided, ['7h', '6s']), { kind: 'useSpecialist' })
+  })
+
+  it('봇끼리도 해결사를 정해 쓴다 — 정보원·도주 운전사·두뇌·해커·잭·근육', () => {
+    for (const specialist of [1, 2, 4, 5, 7, 10] as const) {
+      const ids = ['b1', 'b2', 'b3', 'b4']
+      const game = new Game(
+        'SIM',
+        ids.map((id) => ({ id, nickname: id, connected: true })),
+        {
+          mode: 'custom',
+          rng: mulberry32(specialist),
+          lockMs: 0,
+          autoConfirmMs: 0,
+          specialistRounds: [specialist, null, null, null, null],
+          specialistOnLoss: false,
+        },
+      )
+      const brains = ids.map((id, i) => new BotBrain(id, 'normal', mulberry32(specialist * 10 + i)))
+      let used = false
+      for (let step = 0; step < 2000 && !used; step += 1) {
+        const view = game.view()
+        if (view.phase === 'showdown') break
+        if (view.specialistUsed && view.specialist === specialist) used = true
+        for (const brain of brains) {
+          const action = askBot(game, brain)
+          if (action && action.kind !== 'wait' && applyBotAction(game, brain.id, action).ok) break
+        }
+      }
+      assert.ok(used, `해결사 ${specialist} 를 안 썼다`)
+    }
+  })
+
   it('도전자·해결사·딜러·조커·퇴장 칩이 걸린 판도 멈추지 않는다', () => {
     const tableReveal = true
     for (let challenge = 1; challenge <= 17; challenge += 1) {
@@ -200,8 +251,8 @@ describe('봇 — 규칙 변형', () => {
     // 「통신두절」 + 퇴장 칩 — 4라운드에 대신 집어 주고 칩도 내야 한다.
     playOne(8, 'normal', 1, { mode: 'custom', pickedChallenges: [15], tableReveal })
     // 조율가(6)·사기꾼(9)은 다 같이 한 번씩 움직여야 넘어간다.
-    for (const specialist of [6, 9] as const) {
-      playOne(4, 'normal', specialist, { mode: 'custom', specialistRounds: [specialist, null, null, null, null], tableReveal })
+    for (const specialist of [1, 2, 4, 5, 6, 7, 9, 10] as const) {
+      playOne(4, 'normal', specialist, { mode: 'custom', specialistRounds: [specialist, null, null, null, null], specialistOnLoss: false, tableReveal })
     }
     for (const dealerMode of [1, 2, 3] as const) playOne(4, 'normal', dealerMode, { dealerMode, tableReveal })
     for (const seed of [1, 2, 3, 4]) playOne(5, 'normal', seed, { jokers: true, tableReveal })

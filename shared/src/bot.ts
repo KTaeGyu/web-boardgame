@@ -18,6 +18,8 @@
  */
 
 import {
+  AUTOMATIC_SPECIALISTS,
+  SPECIALIST_NEEDS,
   VARIANTS,
   freshDeck,
   isJoker,
@@ -78,6 +80,9 @@ export type BotAction =
   | { kind: 'setup'; cardIndex?: number }
   | { kind: 'discard'; cardIndex: number }
   | { kind: 'scan'; question: 'rank' | 'category'; value: number }
+  /** 해결사를 누가 쓸지 고른다. */
+  | { kind: 'voteSpecialist'; pick: string }
+  | { kind: 'useSpecialist'; targetId?: string; value?: number; cardIndex?: number }
 
 /** 그 자리에만 따로 가는 것(`game:dealerPick`·`game:jokerPick` 과 같은 것). */
 export interface BotSecrets {
@@ -227,6 +232,9 @@ export class BotBrain {
 
     const silenced = view.players.find((player) => player.id === view.silencedId && player.id !== this.id)
     if (silenced && silenced.currentToken === null) return this.assignMove(view, silenced)
+
+    const specialist = this.specialistMove(view, hole)
+    if (specialist) return specialist
 
     const choice = this.choose(view, belief)
 
@@ -489,6 +497,58 @@ export class BotBrain {
    * 내 순위가 애매하면(남마다 「나보다 약할 확률」이 반반에 가까우면) 먼저 집는다.
    * 아니면 남에게 미루다가, 모두가 토큰을 쥐었는데도 칩이 남아 있으면 집는다 — 안 그러면 판이 멈춘다.
    */
+  /**
+   * 해결사 — 표는 전원이 같은 사람을 골라야 정해진다. 봇이 표를 안 내면 사람만으로는
+   * 영영 못 정하니, 남이 낸 표가 있으면 가장 많은 쪽으로 모은다. 같으면 내가 아닌 쪽 —
+   * 스스로 나선 사람(대개 사람)에게 비켜 준다. 아무도 안 냈으면 2라운드부터 내가 나선다.
+   */
+  private specialistMove(view: GameView, hole: readonly Card[]): BotAction | null {
+    const card = view.specialist
+    if (card === null || view.specialistUsed || AUTOMATIC_SPECIALISTS.includes(card)) return null
+    const vote = view.specialistVote
+    if (vote?.decided) return vote.decided === this.id ? this.specialistUse(view, hole, card) : null
+
+    const mine = vote?.votes.find((one) => one.voterId === this.id)?.pick ?? null
+    const tally = new Map<string, number>()
+    for (const one of vote?.votes ?? []) {
+      if (one.voterId !== this.id) tally.set(one.pick, (tally.get(one.pick) ?? 0) + 1)
+    }
+    if (tally.size === 0) {
+      if (mine !== null || view.round < 2 || !view.players.find((p) => p.id === this.id)?.currentToken) return null
+      return { kind: 'voteSpecialist', pick: this.id }
+    }
+    const top = Math.max(...tally.values())
+    const seats = view.players.map((player) => player.id)
+    const best = [...tally]
+      .filter(([, count]) => count === top)
+      .map(([pick]) => pick)
+      .sort((a, b) => Number(a === this.id) - Number(b === this.id) || seats.indexOf(a) - seats.indexOf(b))[0]
+    return best === mine ? null : { kind: 'voteSpecialist', pick: best }
+  }
+
+  /** 정해진 사람이 나다. 고를 것이 있으면 무난한 쪽으로. 결과는 사람에게 보이는 몫이다. */
+  private specialistUse(view: GameView, hole: readonly Card[], card: number): BotAction {
+    const needs = SPECIALIST_NEEDS[card as keyof typeof SPECIALIST_NEEDS]
+    const at = view.players.findIndex((player) => player.id === this.id)
+    const next = view.players[(at + 1) % view.players.length]
+    const action: BotAction = { kind: 'useSpecialist' }
+    if (needs.target) action.targetId = next.id
+    if (needs.ownCard) {
+      // 가장 높은 카드 — 보여 줘도 「센 쪽인지」만 알려 준다.
+      let high = 0
+      hole.forEach((one, index) => {
+        if (rankValueOf(one) > rankValueOf(hole[high])) high = index
+      })
+      action.cardIndex = high
+    }
+    // 공용에 가장 높이 나온 숫자를 몇 장 가졌나 — 페어·트리플을 가르는 물음이다.
+    if (needs.value) {
+      const shown = view.community.map((one) => rankValueOf(one)).filter((v) => v >= 2 && v <= 14)
+      action.value = shown.length > 0 ? Math.max(...shown) : 14
+    }
+    return action
+  }
+
   private exitMove(view: GameView, odds: Map<string, number>): BotAction | null {
     if (view.round !== 4 || view.exitChips.length === 0) return null
     if (view.exitChips.some((chip) => chip.holder === this.id)) return null
