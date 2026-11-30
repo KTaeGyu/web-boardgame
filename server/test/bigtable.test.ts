@@ -133,7 +133,10 @@ describe('퇴장 칩', () => {
     for (const id of ids) assert.equal(game.setReady(id, true).ok, true)
     const order = game.view().reveal!.order
     assert.equal(order.length, 7)
-    for (const id of order) assert.equal(game.revealCard(id).ok, true)
+    const holeCount = game.view().holeCount
+    for (const id of order) {
+      for (let card = 0; card < holeCount; card += 1) assert.equal(game.revealCard(id).ok, true)
+    }
     assert.ok(game.view().showdown)
   })
 })

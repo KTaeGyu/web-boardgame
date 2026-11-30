@@ -23,6 +23,10 @@ interface Props {
   dim?: boolean
   /** 막 뒤집힌 카드. 결과 공개에서 자리 위의 뒷면이 앞면으로 돌아선다. */
   flip?: boolean
+  /** 결과 공개에서 내가 연 카드 — 판 쪽으로 내놓는다. */
+  offered?: boolean
+  /** 누를 수 있는 카드(결과 공개 내 차례). */
+  onClick?: () => void
 }
 
 const RED: Suit[] = ['h', 'd']
@@ -35,14 +39,27 @@ export function PlayingCard({
   highlight = false,
   dim = false,
   flip = false,
+  offered = false,
+  onClick,
 }: Props) {
   const classes = ['card', `card--${size}`, faceDown || !card ? 'card--back' : 'card--face']
   if (flip && card && !faceDown) classes.push('card--flip')
   if (highlight) classes.push('card--highlight')
   if (dim) classes.push('card--dim')
+  if (offered) classes.push('card--offered')
+  if (onClick) classes.push('card--pickable')
+  const press = onClick
+    ? {
+        onClick: (event: { stopPropagation: () => void }) => {
+          event.stopPropagation()
+          onClick()
+        },
+        role: 'button' as const,
+      }
+    : {}
 
   if (faceDown || !card) {
-    return <div className={classes.join(' ')} style={{ animationDelay: `${delay}ms` }} aria-label="뒷면 카드" />
+    return <div className={classes.join(' ')} style={{ animationDelay: `${delay}ms` }} {...press} aria-label="뒷면 카드" />
   }
 
   // 만능열쇠의 와일드카드와 조커는 숫자·무늬가 없다. 한눈에 다른 카드로 보여야 한다.
@@ -52,6 +69,7 @@ export function PlayingCard({
       <div
         className={classes.join(' ')}
         style={{ animationDelay: `${delay}ms` }}
+        {...press}
         aria-label={isWild(card) ? '와일드카드' : '조커'}
       >
         <span className="card__rank">{isWild(card) ? '★' : '🃏'}</span>
@@ -74,6 +92,7 @@ export function PlayingCard({
     <div
       className={classes.join(' ')}
       style={{ animationDelay: `${delay}ms` }}
+        {...press}
       aria-label={`${label}${suitSymbol(card)}`}
     >
       <span className="card__rank">{label}</span>

@@ -234,6 +234,8 @@ export class Game {
   private revealOrder: string[] = []
   private revealedCount = 0
   private revealAt: number | null = null
+  /** 지금 차례인 사람이 연 카드(손패 자리). 다 열면 다음 차례로 넘어간다. */
+  private revealOpened: number[] = []
   private revealJudged: ShowdownResult | null = null
   /** 아직 묻지 않은 스캔. 마지막 사람 차례가 오면 연다. */
   private pendingScan: ('rank' | 'category')[] = []
@@ -555,6 +557,7 @@ export class Game {
     this.revealOrder = []
     this.revealedCount = 0
     this.revealAt = null
+    this.revealOpened = []
     this.revealJudged = null
     this.pendingScan = []
     this.exits.clear()
@@ -1422,15 +1425,24 @@ export class Game {
     this.revealAt = seat ? this.now() + (seat.connected ? REVEAL_TIMEOUT_MS : REVEAL_AWAY_MS) : null
   }
 
-  /** 내 차례에 내 카드를 연다. */
-  revealCard(playerId: string): Result<null> {
+  /**
+   * 내 차례에 내 카드를 한 장 연다. 자리를 안 주면 아직 안 연 것 중 첫 장.
+   * 손패를 다 열어야 판정이 나고 다음 차례로 넘어간다.
+   */
+  revealCard(playerId: string, index?: number): Result<null> {
     if (this.phase !== 'revealing') return err('WRONG_PHASE', '지금은 카드를 열 때가 아닙니다.')
     if (this.revealOrder[this.revealedCount] !== playerId) return err('WRONG_PHASE', '아직 내 차례가 아닙니다.')
-    this.stepReveal()
+    const hole = this.seats.find((s) => s.id === playerId)?.hole ?? []
+    const at = index ?? hole.findIndex((_, i) => !this.revealOpened.includes(i))
+    if (!Number.isInteger(at) || at < 0 || at >= hole.length) return err('INVALID_TOKEN', '없는 카드입니다.')
+    if (this.revealOpened.includes(at)) return err('INVALID_TOKEN', '이미 연 카드입니다.')
+    this.revealOpened.push(at)
+    if (this.revealOpened.length >= hole.length) this.stepReveal()
+    else this.armReveal()
     return OK
   }
 
-  /** 시간이 다 됐으면 지금 차례를 대신 연다. 실제로 열었으면 true. */
+  /** 시간이 다 됐으면 지금 차례의 남은 카드를 한꺼번에 대신 연다. 실제로 열었으면 true. */
   autoReveal(): boolean {
     if (this.phase !== 'revealing' || this.revealAt === null || this.now() < this.revealAt) return false
     this.stepReveal()
@@ -1440,6 +1452,7 @@ export class Game {
   private stepReveal(): void {
     this.revealedCount += 1
     this.revealAt = null
+    this.revealOpened = []
     const total = this.revealOrder.length
     if (this.revealedCount >= total) {
       this.runShowdown()
@@ -1464,7 +1477,15 @@ export class Game {
       revealed,
       revealIn: this.phase === 'revealing' && this.revealAt !== null ? Math.max(0, this.revealAt - now) : null,
       reveals: (this.revealJudged?.reveals ?? []).slice(0, revealed),
+      opening: this.openingView(done),
     }
+  }
+
+  /** 지금 차례인 사람의 손패 — 연 자리만 앞면, 나머지는 null. */
+  private openingView(done: boolean): (Card | null)[] {
+    if (done || this.phase !== 'revealing') return []
+    const hole = this.seats.find((s) => s.id === this.revealOrder[this.revealedCount])?.hole ?? []
+    return hole.map((card, index) => (this.revealOpened.includes(index) ? card : null))
   }
 
   /** 테이블 공개 중에 이 사람의 카드가 이미 열렸는가. */

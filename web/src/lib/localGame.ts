@@ -242,7 +242,8 @@ function handle(event: string, payload: Record<string, unknown>): Result<unknown
     }
 
     case 'game:reveal': {
-      const result = game.revealCard(humanId)
+      const index = (payload as { index?: number } | undefined)?.index
+      const result = game.revealCard(humanId, index === undefined ? undefined : Number(index))
       if (result.ok) sendGame()
       return result
     }

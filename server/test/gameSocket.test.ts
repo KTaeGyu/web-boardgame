@@ -136,7 +136,8 @@ async function revealAll(people: Awaited<ReturnType<typeof seatThree>>['people']
     const person = people.find((one) => one.playerId === turn)
     if (!person) return
     const done = view.reveal.revealed
-    unwrap(await call<null>(person.socket, 'game:reveal'))
+    // 인자 없이 ack 만 — 옛 화면이 부르는 꼴이다. 한 번에 한 장씩 열린다.
+    for (let card = 0; card < view.holeCount; card += 1) unwrap(await call<null>(person.socket, 'game:reveal'))
     await waitState(people[0], (v) => v.phase !== 'revealing' || (v.reveal?.revealed ?? 0) > done)
   }
 }

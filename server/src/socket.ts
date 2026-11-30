@@ -1047,9 +1047,12 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       })
     })
 
-    socket.on('game:reveal', (ack) => {
+    // 옛 화면은 인자 없이 ack 만 보낸다 — 그때는 남은 카드를 차례로 하나씩 연다.
+    socket.on('game:reveal', (payload, maybeAck?: (result: Result<null>) => void) => {
+      const ack = typeof payload === 'function' ? (payload as unknown as typeof maybeAck)! : maybeAck!
+      const index = typeof payload === 'object' && payload !== null && payload.index !== undefined ? Number(payload.index) : undefined
       withGame(ack, (game, code, playerId) => {
-        const result = game.revealCard(playerId)
+        const result = game.revealCard(playerId, index)
         ack(result)
         if (result.ok) sendGame(code)
       })

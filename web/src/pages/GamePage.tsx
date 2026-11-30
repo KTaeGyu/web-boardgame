@@ -656,15 +656,26 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
   const turnId = game?.phase === 'revealing' ? (game.reveal?.order[game.reveal.revealed] ?? null) : null
   const myTurn = !spectating && turnId === playerId
   const [prefs] = usePrefs()
-  // 설정에서 켜 두면 내 차례에 1초 뒤 저절로 연다.
+  /** 내가 연 카드 — 판 쪽으로 내놓은 채 둔다. 다 열었으면 결과가 나올 때까지 전부. */
+  const openingCount = myTurn ? (game?.reveal?.opening ?? []).filter(Boolean).length : 0
+  const myOpened = (game?.reveal?.reveals ?? []).some((one) => one.playerId === playerId)
+  const offered = new Set<number>(
+    myTurn
+      ? (game?.reveal?.opening ?? []).flatMap((card, index) => (card ? [index] : []))
+      : myOpened && (game?.phase === 'revealing' || game?.phase === 'scanning')
+        ? hand.map((_, index) => index)
+        : [],
+  )
+  // 설정에서 켜 두면 내 차례에 한 장씩 저절로 연다.
   useEffect(() => {
     if (!myTurn || !prefs.autoReveal) return
-    const timer = setTimeout(() => void call('game:reveal'), 1000)
+    const timer = setTimeout(() => void call('game:reveal', {}), 1000)
     return () => clearTimeout(timer)
-  }, [myTurn, prefs.autoReveal, tableRevealed])
+  }, [myTurn, prefs.autoReveal, tableRevealed, openingCount])
 
   /** 지금 차례가 저절로 열리기까지 남은 초. */
   const revealIn = game?.reveal?.revealIn ?? null
+  const revealStep = (game?.reveal?.opening ?? []).filter(Boolean).length
   const [revealLeft, setRevealLeft] = useState<number | null>(null)
   useEffect(() => {
     if (revealIn === null) {
@@ -676,7 +687,9 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
     tick()
     const timer = setInterval(tick, 200)
     return () => clearInterval(timer)
-  }, [revealIn])
+    // 차례가 넘어가거나 한 장 열 때마다 시계가 새로 걸린다 — 남은 길이가 같아도 다시 잰다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealIn, turnId, revealStep])
 
   /*
    * 자동 확정까지 남은 시간.
@@ -1030,6 +1043,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
               thought={thoughts[player.id]}
               exited={(game.exited ?? []).includes(player.id)}
               result={game.reveal?.reveals.find((one) => one.playerId === player.id)}
+              opening={game.reveal?.opening}
               lockedTokens={lockedTokens}
               stuckTokens={game.stuckTokens}
               rejected={rejected}
@@ -1133,18 +1147,25 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
           className={`my-seat ${me.ready ? 'my-seat--ready' : ''} ${myTurn ? 'my-seat--turn' : ''}`}
         >
           {myTurn && (
-            <button type="button" className="my-seat__reveal" onClick={() => void call('game:reveal')}>
-              내 차례 — 카드를 눌러 공개{revealLeft !== null ? ` (${revealLeft})` : ''}
+            <button type="button" className="my-seat__reveal" onClick={() => void call('game:reveal', {})}>
+              내 차례 — 카드를 한 장씩 눌러 공개{revealLeft !== null ? ` (${revealLeft})` : ''}
             </button>
           )}
           <div
             className="my-seat__cards"
-            onClick={myTurn ? () => void call('game:reveal') : undefined}
+            onClick={myTurn ? () => void call('game:reveal', {}) : undefined}
             role={myTurn ? 'button' : undefined}
           >
             {hand.length > 0 ? (
               hand.map((card, index) => (
-                <PlayingCard key={card} card={card} delay={index * 120} highlight={lit.has(card)} />
+                <PlayingCard
+                  key={card}
+                  card={card}
+                  delay={index * 120}
+                  highlight={lit.has(card)}
+                  offered={offered.has(index)}
+                  onClick={myTurn && !offered.has(index) ? () => void call('game:reveal', { index }) : undefined}
+                />
               ))
             ) : (
               // 아직 손패가 안 왔을 때의 빈자리. 몇 장인지는 포커 방식이 정한다.
@@ -1205,7 +1226,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
         {game.phase === 'revealing' && turnId && (
           <span className="game-actions__status">
             {turnId === playerId
-              ? '내 차례입니다 — 내 카드를 눌러 공개하세요'
+              ? '내 차례입니다 — 내 카드를 한 장씩 눌러 공개하세요'
               : `${game.players.find((player) => player.id === turnId)?.displayName ?? ''}님이 카드를 여는 차례`}
             {revealLeft !== null ? ` · ${revealLeft}초` : ''}
           </span>
@@ -1470,6 +1491,8 @@ interface SeatProps {
   turn?: boolean
   /** 결과 공개에서 이 사람이 연 결과. 열기 전이면 없다. */
   result?: ShowdownReveal
+  /** 지금 차례에 한 장씩 여는 중인 손패 — 연 장만 앞면, 나머지는 null. */
+  opening?: (Card | null)[]
   /** 퇴장 칩을 쥐어 결과 공개에서 빠졌다. */
   exited?: boolean
   /** 방장이 앉힌 봇. 혼자 해보기는 이름이 이미 「봇1」이라 달지 않는다. */
@@ -1491,8 +1514,9 @@ interface SeatProps {
  */
 function PlayerSeat(props: SeatProps) {
   const { player, holeCount = 2, emote, turn = false, result, exited = false } = props
-  // 결과 공개에서 그 사람이 연 뒤에만 서버가 카드를 실어 보낸다. 그때만 앞면이다.
-  const opened = result && player.hole ? player.hole : null
+  // 결과 공개에서 그 사람이 다 연 뒤에만 서버가 손패를 실어 보낸다. 여는 중이면 연 장만 온다.
+  const opened: (Card | null)[] | null =
+    result && player.hole ? player.hole : turn && props.opening?.length ? props.opening : null
   return (
     <div
       className={`seat ${player.connected ? '' : 'seat--offline'} ${player.ready ? 'seat--ready' : ''} ${
@@ -1505,11 +1529,14 @@ function PlayerSeat(props: SeatProps) {
       */}
       <EmoteBubble emote={emote} />
       <div className="seat__cards">
-        {opened
-          ? opened.map((card, index) => <PlayingCard key={card} card={card} size="sm" flip delay={index * 140} />)
-          : Array.from({ length: holeCount }, (_, index) => (
-              <PlayingCard key={`back-${index}`} card={null} faceDown size="sm" delay={index * 120} />
-            ))}
+        {/* 열쇠는 자리+카드 — 먼저 연 장은 다 열 때 다시 뒤집히지 않는다. */}
+        {(opened ?? Array.from({ length: holeCount }, () => null)).map((card, index) =>
+          card ? (
+            <PlayingCard key={`slot-${index}-${card}`} card={card} size="sm" flip />
+          ) : (
+            <PlayingCard key={`slot-${index}-back`} card={null} faceDown size="sm" delay={index * 120} />
+          ),
+        )}
       </div>
       <span className="seat__name">
         {props.dealer && <em className="dealer-chip" title="딜러">D</em>}

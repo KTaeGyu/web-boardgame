@@ -1703,7 +1703,7 @@
    * 그래서 예전에는 강조를 애니메이션으로 만들 수밖에 없었고, 강조가 꺼질 때
    * 등장 애니메이션이 처음부터 다시 돌아 카드가 다시 날아드는 것처럼 보였다.
    */
-  animation: card-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+  animation: card-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
   transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
@@ -3103,7 +3103,7 @@ button.token:hover:not(:disabled) {
 
 /* 뒷면이 앞면으로 돌아선다. */
 .card--flip {
-  animation: card-flip 0.5s cubic-bezier(0.3, 0.8, 0.3, 1) backwards;
+  animation: card-flip 0.75s cubic-bezier(0.3, 0.8, 0.3, 1) backwards;
 }
 
 @keyframes card-flip {
@@ -3907,6 +3907,21 @@ button.token:active:not(:disabled) {
   translate: 0 -10px;
   scale: 1.05;
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.25), 0 16px 26px rgba(0, 0, 0, 0.35);
+}
+
+/* 결과 공개 — 누를 수 있는 내 카드는 살짝 빛나고, 연 카드는 판 쪽으로 내놓는다. */
+.my-seat__cards .card--pickable {
+  cursor: pointer;
+  outline: 2px solid rgba(242, 201, 76, 0.75);
+  outline-offset: 2px;
+}
+
+.my-seat__cards .card.card--offered,
+.my-seat__cards .card.card--offered:hover {
+  translate: 0 -26px;
+  scale: 1.08;
+  box-shadow: 0 0 0 2px rgba(242, 201, 76, 0.9), 0 18px 30px rgba(0, 0, 0, 0.4);
+  transition: translate 0.6s cubic-bezier(0.22, 1.2, 0.36, 1), scale 0.6s, box-shadow 0.6s;
 }
 
 /* 공용 카드 — 판 위에 놓인 듯 아주 살짝 비뚤게. */

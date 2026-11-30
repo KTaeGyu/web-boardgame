@@ -148,7 +148,7 @@ export const REVEAL_AWAY_MS = 1_500
 /**
  * 테이블에서 한 사람씩 여는 결과 공개.
  *
- * 1번 토큰부터 차례로 각자 자기 카드를 눌러 연다. 연 사람의 카드만 상태에 실린다.
+ * 1번 토큰부터 차례로 각자 자기 카드를 한 장씩 눌러 연다. 다 연 사람의 카드만 상태에 실린다.
  */
 export interface RevealState {
   /** 여는 차례 — 마지막 라운드 토큰 오름차순. */
@@ -159,6 +159,8 @@ export interface RevealState {
   revealIn: number | null
   /** 연 사람들의 판정. 차례대로. */
   reveals: ShowdownResult['reveals']
+  /** 지금 차례인 사람의 손패 — 연 장만 앞면, 아직 안 연 자리는 null. 차례가 없으면 빈 배열. */
+  opening: (Card | null)[]
 }
 
 /**

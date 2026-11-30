@@ -171,7 +171,7 @@ describe('혼자 해보기 — 테이블 공개', () => {
       await settle()
       await settle()
     }
-    for (let i = 0; i < 6 && game.view().phase === 'revealing'; i += 1) {
+    for (let i = 0; i < 12 && game.view().phase === 'revealing'; i += 1) {
       const view = game.view()
       if (view.reveal!.order[view.reveal!.revealed] === 'human') {
         assert.equal(game.revealCard('human').ok, true)
