@@ -13,8 +13,7 @@
 
 import type { BotLevel, GameView } from '@the-gang/shared'
 
-import { BotBrain } from './bot.ts'
-import { applyBotAction, askBot } from './botSeat.ts'
+import { BotTable } from './botSeat.ts'
 import type { Game } from './engine.ts'
 
 export interface TutorialTip {
@@ -100,20 +99,14 @@ export interface TutorialHooks {
 /**
  * 한 튜토리얼 방의 진행자.
  *
- * 스스로 판을 들여다보고 다음 한 수를 예약한다. 예약은 언제나 하나뿐이라,
- * 사람이 중간에 토큰을 뺏어도 그 다음 상태에서 다시 생각한다.
+ * 봇을 움직이는 것은 `BotTable` 이고, 여기서 더하는 것은 안내뿐이다 — 안내가 뜨면
+ * 봇을 멈추고, 사람이 닫으면 다시 흐르게 한다.
  */
 export class Tutorial {
   private readonly game: Game
-  private readonly bots: BotBrain[]
+  private readonly table: BotTable
   private readonly humanId: string
   private readonly hooks: TutorialHooks
-  /** 시험에서 사이를 고정한다. 없으면 봇마다 망설임에 따라 다르다. */
-  private readonly delayMs: number | null
-  /** 이번에 먼저 생각해 볼 봇. 돌아가며 맡아야 한 봇만 바쁘지 않다. */
-  private turn = 0
-
-  private timer: NodeJS.Timeout | null = null
   private fired = 0
   private waiting = false
   private stopped = false
@@ -128,14 +121,14 @@ export class Tutorial {
     this.game = game
     this.humanId = humanId
     this.hooks = hooks
-    this.delayMs = options.delayMs ?? null
-    this.bots = botIds.map((id) => new BotBrain(id, options.level ?? 'normal', options.rng))
+    // 연습은 한 판으로 끝난다 — 다음 판으로 넘기지 않는다.
+    this.table = new BotTable(game, botIds, () => hooks.onMoved(), { ...options, skip: ['continue', 'rematch'] })
   }
 
   /** 상태가 달라졌다. 알릴 것이 있으면 멈추고, 없으면 다음 한 수를 예약한다. */
   poke(): void {
     if (this.stopped) return
-    this.clear()
+    this.table.clear()
 
     const view = this.game.view()
     const tip = TIPS[this.fired]
@@ -153,18 +146,7 @@ export class Tutorial {
     }
     if (this.waiting) return
 
-    this.schedule()
-  }
-
-  private schedule(): void {
-    const bot = this.bots[this.turn % this.bots.length]
-    this.timer = setTimeout(() => {
-      this.timer = null
-      const moved = this.act()
-      if (moved === 'moved') this.hooks.onMoved()
-      // 망설이는 봇이 있으면 판이 그대로여도 다시 들여다본다.
-      else if (moved === 'wait' && !this.stopped) this.schedule()
-    }, this.delayMs ?? bot.thinkMs())
+    this.table.poke()
   }
 
   /** 안내를 닫았다. 멈춰 있던 흐름을 잇는다. */
@@ -175,13 +157,7 @@ export class Tutorial {
 
   /** 봇마다 「남의 토큰을 어떻게 읽었나」. 화면의 (?) 에 뜬다. 자기 패 이야기는 없다. */
   thoughts(): Record<string, string> {
-    const view = this.game.view()
-    const out: Record<string, string> = {}
-    for (const bot of this.bots) {
-      const text = bot.explain(view)
-      if (text) out[bot.id] = text
-    }
-    return out
+    return this.table.thoughts()
   }
 
   /** 안내가 떠 있어 멈춘 중인가. 그동안은 사람 카드를 대신 열지 않는다. */
@@ -191,31 +167,6 @@ export class Tutorial {
 
   stop(): void {
     this.stopped = true
-    this.clear()
-  }
-
-  private clear(): void {
-    if (this.timer) clearTimeout(this.timer)
-    this.timer = null
-  }
-
-  /** 봇 한 명이 한 번 움직인다. 차례를 돌려 가며 먼저 할 일이 있는 봇이 둔다. */
-  private act(): 'moved' | 'wait' | 'idle' {
-    let waiting = false
-    for (let i = 0; i < this.bots.length; i += 1) {
-      const bot = this.bots[(this.turn + i) % this.bots.length]
-      const action = askBot(this.game, bot)
-      // 연습은 한 판으로 끝난다 — 다음 판으로 넘기지 않는다.
-      if (!action || action.kind === 'continue') continue
-      if (action.kind === 'wait') {
-        waiting = true
-        continue
-      }
-      if (applyBotAction(this.game, bot.id, action).ok) {
-        this.turn += i + 1
-        return 'moved'
-      }
-    }
-    return waiting ? 'wait' : 'idle'
+    this.table.stop()
   }
 }

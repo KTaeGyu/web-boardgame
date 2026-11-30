@@ -108,6 +108,7 @@ describe('방 만들기', () => {
       alarmsToLose: 3,
       maxPlayers: 6,
       maxSpectators: 5,
+      botLevel: 'normal',
     })
   })
 
@@ -925,5 +926,68 @@ describe('관전', () => {
     assert.equal(made.ok, true)
     if (!made.ok) return
     assert.equal(store.spectate('w0', '구경', made.value.code).ok, false)
+  })
+})
+
+describe('봇 앉히기', () => {
+  it('방장이 빈자리에 봇을 앉히고, 이름은 비어 있는 가장 작은 번호다', () => {
+    const { store } = makeStore()
+    const made = store.createRoom('p1', '태규')
+    if (!made.ok) return assert.fail()
+    const first = store.addBot('p1')
+    const second = store.addBot('p1')
+    assert.equal(first.ok && second.ok, true)
+    if (!first.ok || !second.ok) return
+    assert.deepEqual(
+      second.value.room.players.map((p) => [p.displayName, p.bot ?? false]),
+      [['태규', false], ['봇1', true], ['봇2', true]],
+    )
+    // 봇1 을 빼고 다시 앉히면 봇1 이 돌아온다.
+    assert.equal(store.kick('p1', first.value.botId).ok, true)
+    const again = store.addBot('p1')
+    assert.equal(again.ok && again.value.room.players.at(-1)?.nickname, '봇1')
+  })
+
+  it('방장만, 대기실에서만, 정원 안에서만', () => {
+    const { store } = makeStore()
+    const made = store.createRoom('p1', '태규')
+    if (!made.ok) return assert.fail()
+    store.joinRoom('p2', '민수', made.value.code)
+    assert.equal(store.addBot('p2').ok, false, '방장이 아니다')
+    store.updateSettings('p1', { maxPlayers: 3 })
+    assert.equal(store.addBot('p1').ok, true)
+    assert.equal(store.addBot('p1').ok, false, '정원이 찼다')
+    store.setPhase(made.value.code, 'playing')
+    store.kick('p1', store.botIds(made.value.code)[0])
+    assert.equal(store.addBot('p1').ok, false, '판이 도는 중')
+  })
+
+  it('봇은 방장이 되지 않고, 사람이 다 나가면 방이 닫힌다', () => {
+    const { store } = makeStore()
+    const made = store.createRoom('p1', '태규')
+    if (!made.ok) return assert.fail()
+    store.joinRoom('p2', '민수', made.value.code)
+    store.addBot('p1')
+    store.addBot('p1')
+    const left = store.leaveRoom('p1')
+    assert.equal(left.room?.hostId, 'p2')
+    const last = store.leaveRoom('p2')
+    assert.equal(last.room, null)
+    assert.equal(last.closedCode, made.value.code)
+  })
+
+  it('봇과만 남은 방장은 관전으로 물러날 수 없다', () => {
+    const { store } = makeStore()
+    const made = store.createRoom('p1', '태규')
+    if (!made.ok) return assert.fail()
+    store.addBot('p1')
+    assert.equal(store.spectate('p1', '태규', made.value.code).ok, false)
+  })
+
+  it('봇 난이도는 셋 중 하나', () => {
+    const { store } = makeStore()
+    store.createRoom('p1', '태규')
+    assert.equal(store.updateSettings('p1', { botLevel: 'hard' }).ok, true)
+    assert.equal(store.updateSettings('p1', { botLevel: 'genius' as never }).ok, false)
   })
 })

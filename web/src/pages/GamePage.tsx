@@ -127,6 +127,8 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
   const [hostId, setHostId] = useState('')
   /** 혼자 해보는 판인가. 돌아갈 대기실도, 다음 금고도 없다. */
   const [tutorial, setTutorial] = useState(false)
+  /** 방장이 앉힌 봇 자리. 판 화면에는 실리지 않아 방 상태에서 받는다. */
+  const [botIds, setBotIds] = useState<string[]>([])
   /** 카드가 나에게만 알려준 것들. 이번 판 동안 드로어에 남는다. */
   const [notes, setNotes] = useState<CardNote[]>([])
   /** 방금 도착한 쪽지. 한 번 보여주고 나면 드로어에서 다시 볼 수 있다. */
@@ -222,7 +224,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
     let alive = true
     const enter = async () => {
       // 보러 온 사람은 자리에 앉지 않는다. 같은 화면이지만 들어가는 문이 다르다.
-      const result = await call<{ hostId: string; phase: string; tutorial: boolean }>(
+      const result = await call<{ hostId: string; phase: string; tutorial: boolean; players: { id: string; bot?: boolean }[] }>(
         spectating ? 'room:spectate' : 'room:join',
         { playerId, nickname, code, token: session()?.token },
       )
@@ -236,7 +238,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
        * 자리가 없으면 서버가 어차피 거절하므로, 한 번 물어보는 것으로 갈린다.
        */
       if (!result.ok && spectating) {
-        const seat = await call<{ hostId: string; phase: string; tutorial: boolean }>('room:join', {
+        const seat = await call<{ hostId: string; phase: string; tutorial: boolean; players: { id: string; bot?: boolean }[] }>('room:join', {
           playerId,
           nickname,
           code,
@@ -263,6 +265,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
       }
       setHostId(result.value.hostId)
       setTutorial(result.value.tutorial)
+      setBotIds(result.value.players.filter((player) => player.bot).map((player) => player.id))
       // 방은 있는데 판이 없으면 여기 있을 이유가 없다. 보러 온 사람은 관전 문으로 대기실에 든다.
       if (result.value.phase === 'lobby') {
         navigate(spectating ? `/rooms/${code}?watch=1` : `/rooms/${code}`, { replace: true })
@@ -416,10 +419,11 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
   useServerEvent(
     'room:updated',
     useCallback(
-      (room: { code: string; phase: string; hostId: string; tutorial: boolean }) => {
+      (room: { code: string; phase: string; hostId: string; tutorial: boolean; players: { id: string; bot?: boolean }[] }) => {
         if (room.code !== code) return
         setHostId(room.hostId)
         setTutorial(room.tutorial)
+        setBotIds(room.players.filter((player) => player.bot).map((player) => player.id))
         // 판이 접혔거나 아직 시작 전이면 이 화면에 있을 이유가 없다.
         if (room.phase === 'lobby') {
           if (spectating) {
@@ -1022,6 +1026,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
               emote={emotes.live[player.id]}
               turn={turnId === player.id}
               dealer={game.dealer?.id === player.id}
+              bot={!tutorial && botIds.includes(player.id)}
               thought={thoughts[player.id]}
               exited={(game.exited ?? []).includes(player.id)}
               result={game.reveal?.reveals.find((one) => one.playerId === player.id)}
@@ -1467,6 +1472,8 @@ interface SeatProps {
   result?: ShowdownReveal
   /** 퇴장 칩을 쥐어 결과 공개에서 빠졌다. */
   exited?: boolean
+  /** 방장이 앉힌 봇. 혼자 해보기는 이름이 이미 「봇1」이라 달지 않는다. */
+  bot?: boolean
   tokenRef: (token: number) => (node: HTMLElement | null) => void
   onTakeToken: (token: number) => void
 }
@@ -1507,6 +1514,7 @@ function PlayerSeat(props: SeatProps) {
       <span className="seat__name">
         {props.dealer && <em className="dealer-chip" title="딜러">D</em>}
         {player.displayName}
+        {props.bot && <em className="bot-chip">봇</em>}
       </span>
       {props.thought && (
         <span className="seat__help">

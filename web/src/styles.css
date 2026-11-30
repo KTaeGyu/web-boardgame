@@ -390,6 +390,35 @@ select {
   font-size: 12px;
 }
 
+/* 대기실의 봇 자리 — 앉히기 단추와 난이도 한 줄. */
+.room-bots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+
+.room-bots .bot-level {
+  flex: 1 1 220px;
+  margin-top: 0;
+}
+
+.room-bots__add {
+  flex: none;
+  padding: 6px 14px;
+  font-size: 13px;
+}
+
+.bot-level__pick:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.player__tag--bot {
+  color: var(--ink-dim);
+}
+
 /* ── (?) 도움말 ─────────────────────────── */
 .help {
   display: inline-grid;

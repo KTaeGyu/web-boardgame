@@ -38,6 +38,8 @@ import { logLine } from './log.ts'
 import type { AccountStore } from './accountStore.ts'
 import { Game } from '@the-gang/shared/engine'
 import { Tutorial } from '@the-gang/shared/tutorial'
+import { BotTable, type BotMove } from '@the-gang/shared/botSeat'
+import type { PrivateNote } from '@the-gang/shared/engine'
 import { uniqueRoomCode } from './ids.ts'
 import { RoomStore } from './rooms.ts'
 
@@ -138,6 +140,8 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
   const revealTimers = new Map<string, NodeJS.Timeout>()
   /** 혼자 해보는 방의 진행자. 봇을 움직이고 안내를 띄운다. */
   const tutorials = new Map<string, Tutorial>()
+  /** 사람 방에 방장이 앉힌 봇들. 판이 열릴 때 붙고 판이 접히면 떨어진다. */
+  const botTables = new Map<string, BotTable>()
   /** 사람마다의 최근 말수. 도배를 막는 데만 쓴다. */
   const chatRate = new Map<string, { times: number[]; blockedUntil: number }>()
   /** 감정표현을 마지막으로 낸 시각. 도배만 막는 자리라 대화처럼 창을 세지 않는다. */
@@ -186,6 +190,7 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
     if (view.phase === 'gameOver') releaseSeats(code)
     // 혼자 해보는 방이면 여기서 봇이 다음 한 수를 생각한다. 예약은 늘 최신 상태 기준이다.
     tutorials.get(code)?.poke()
+    botTables.get(code)?.poke()
 
     if (options.hands) {
       for (const player of view.players) sendHand(code, player.id)
@@ -354,6 +359,8 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
   function forgetRoom(code: string): void {
     tutorials.get(code)?.stop()
     tutorials.delete(code)
+    botTables.get(code)?.stop()
+    botTables.delete(code)
     games.delete(code)
     clearTimeout(unlockTimers.get(code))
     unlockTimers.delete(code)
@@ -361,6 +368,30 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
     autoTimers.delete(code)
     clearTimeout(revealTimers.get(code))
     revealTimers.delete(code)
+  }
+
+  /** 카드가 한 사람에게만 알려주는 것은 그 사람 소켓으로만 간다. */
+  function deliver(notes: PrivateNote[]) {
+    for (const note of notes) {
+      const socketId = socketOfPlayer.get(note.toId)
+      if (!socketId) continue
+      io.to(socketId).emit('game:note', {
+        heist: note.heist,
+        specialist: note.specialist,
+        title: note.title,
+        text: note.text,
+        cards: note.cards,
+      })
+    }
+  }
+
+  /** 봇이 한 수 뒀다. 사람이 둔 것과 같은 뒷일을 한다. */
+  function botMoved(code: string, move: BotMove): void {
+    const game = games.get(code)
+    if (!game) return
+    deliver(move.notes)
+    if (move.action.kind === 'rematch' && !game.isOver) announce(store.setPhase(code, 'playing'))
+    sendGame(code, { hands: move.hands })
   }
 
   /** 판을 접고 방은 대기실로 되돌린다. 방 자체는 남는다. */
@@ -736,6 +767,19 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       announce(result.value)
     })
 
+    socket.on('room:addBot', (ack) => {
+      const byId = playerOfSocket.get(socket.id)
+      if (!byId) return ack({ ok: false, code: 'NOT_IN_ROOM', message: '방에 들어와 있지 않습니다.' })
+      const result = store.addBot(byId)
+      if (!result.ok) return ack(result)
+      const { room, botId } = result.value
+      ack({ ok: true, value: null })
+      announce(room)
+      const name = room.players.find((player) => player.id === botId)?.displayName ?? '봇'
+      const line = store.addSystemChat(room.code, `방장이 봇을 앉혔습니다 — ${name}`)
+      if (line) io.to(room.code).emit('chat:message', line)
+    })
+
     socket.on('room:list', (ack) => ack({ ok: true, value: store.list() }))
 
     /*
@@ -927,6 +971,10 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
         },
       )
       games.set(code, game)
+      const bots = store.botIds(code)
+      if (bots.length > 0) {
+        botTables.set(code, new BotTable(game, bots, (move) => botMoved(code, move), { level: room.settings.botLevel }))
+      }
       announce(store.setPhase(code, 'playing'))
       ack({ ok: true, value: game.view() })
       sendGame(code, { hands: true })
@@ -1040,21 +1088,6 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       })
     })
 
-    /** 카드가 한 사람에게만 알려주는 것은 그 사람 소켓으로만 간다. */
-    function deliver(notes: { toId: string; heist: number; specialist: number; title: string; text?: string; cards?: string[] }[]) {
-      for (const note of notes) {
-        const socketId = socketOfPlayer.get(note.toId)
-        if (!socketId) continue
-        io.to(socketId).emit('game:note', {
-          heist: note.heist,
-          specialist: note.specialist,
-          title: note.title,
-          text: note.text,
-          cards: note.cards as never,
-        })
-      }
-    }
-
     socket.on('game:setupCard', ({ cardIndex }, ack) => {
       withGame(ack, (game, code, playerId) => {
         const result = game.submitSetup(playerId, cardIndex)
@@ -1165,7 +1198,8 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       const playerId = playerOfSocket.get(socket.id)
       const code = playerId ? store.codeOf(playerId) : null
       const game = code ? games.get(code) : null
-      if (!playerId || !code || !game || tutorials.has(code)) return null
+      // 봇과 함께 한 판은 세지 않는다 — 혼자 해보기와 같다. 봇을 앉혀 골드를 모을 수 있다.
+      if (!playerId || !code || !game || tutorials.has(code) || botTables.has(code)) return null
       const view = game.view()
       return view.players.some((player) => player.id === playerId) ? { code, view } : null
     }

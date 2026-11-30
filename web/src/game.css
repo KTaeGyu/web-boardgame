@@ -3776,6 +3776,18 @@ button.token:hover:not(:disabled) {
   vertical-align: middle;
 }
 
+.bot-chip {
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--ink-dim);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
 /* 고르는 카드 — 무엇을 골랐는지 보이게(조율가·정보원·조커·딜러가 함께 쓴다). */
 .pick-card {
   position: relative;

@@ -207,6 +207,8 @@ export interface RoomSettings {
    * 들어와 볼 수 있다. 0 은 「관전을 받지 않음」이다 — 아는 사람끼리만 하고 싶을 때 닫는다.
    */
   maxSpectators: number
+  /** 방장이 앉힌 봇의 난이도. 방의 봇 모두가 같다. */
+  botLevel: BotLevel
 }
 
 /**
@@ -244,6 +246,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   alarmsToLose: ALARMS_TO_LOSE,
   maxPlayers: 6,
   maxSpectators: MAX_SPECTATORS_LIMIT,
+  botLevel: 'normal',
 }
 
 export type RoomPhase = 'lobby' | 'playing' | 'result'
@@ -263,6 +266,8 @@ export interface PlayerView {
    * 판에서는 자리마다 봐야 할 것이 이미 많다.
    */
   equipped?: Equipped
+  /** 방장이 앉힌 봇. 사람이 아니다. */
+  bot?: boolean
 }
 
 /** 방 목록에 한 줄로 나가는 정보. */
@@ -531,6 +536,8 @@ export interface ClientToServerEvents {
     payload: { playerId: string; ban?: boolean },
     ack: (result: Result<null>) => void,
   ) => void
+  /** 방장이 빈자리에 봇을 앉힌다. 대기실에서만. 봇을 빼는 것은 `room:kick` 이다. */
+  'room:addBot': (ack: (result: Result<null>) => void) => void
   /**
    * 혼자 해보는 판을 연다. 봇 둘이 함께 앉고, 곧바로 시작된다.
    *

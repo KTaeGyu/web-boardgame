@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
+  BOT_LEVELS,
+  BOT_LEVEL_HINT,
+  BOT_LEVEL_LABEL,
   CHALLENGES,
   GAME_MODES,
   POKER_VARIANTS,
@@ -35,6 +38,7 @@ import { EmoteBubble, EmotePicker, useEmotes } from '../components/Emotes.tsx'
 import { CardPicker } from '../components/CardPicker.tsx'
 import { PickList } from '../components/PickList.tsx'
 import { Chat } from '../components/Chat.tsx'
+import { Help } from '../components/Help.tsx'
 import { SettingGroup } from '../components/SettingGroup.tsx'
 import { Toast, TOAST_MS } from '../components/Toast.tsx'
 import { SpecialistGrid } from '../components/SpecialistGrid.tsx'
@@ -133,6 +137,11 @@ export function RoomPage() {
       setError(result.message)
       if (before) setRoom(before)
     } else setError('')
+  }
+
+  async function addBot() {
+    const result = await call('room:addBot')
+    setError(result.ok ? '' : result.message)
   }
 
   /** 자리에서 물러나 보기만 한다. 성공해야 주소를 바꾼다 — 거절당하면 자리는 그대로다. */
@@ -343,7 +352,8 @@ export function RoomPage() {
     room.settings.specialistRounds.every((id) => id === null) &&
     room.settings.specialistRandomRounds.every((on) => !on)
   // 내가 빠진 뒤의 인원으로 다음 방장을 미리 구한다. 서버가 실제로 쓰는 규칙과 같은 함수다.
-  const successor = iAmHost ? nextHost(room.players.filter((player) => player.id !== playerId)) : null
+  // 봇은 방장이 될 수 없다 — 서버도 사람 중에서만 고른다.
+  const successor = iAmHost ? nextHost(room.players.filter((player) => player.id !== playerId && !player.bot)) : null
   /*
    * 자리를 비운 방장을 내가 넘겨받을 수 있는가.
    *
@@ -429,6 +439,7 @@ export function RoomPage() {
                   <EmoteBubble emote={emotes.live[player.id]} />
                 </span>
                 {player.isHost && <span className="player__tag">방장</span>}
+                {player.bot && <span className="player__tag player__tag--bot">봇</span>}
                 {!player.connected && <span className="player__tag--waiting">자리 비움</span>}
                 {/*
                   방장만, 자기 자신은 빼고. 판이 도는 중에는 서버가 막는다.
@@ -442,7 +453,10 @@ export function RoomPage() {
                     type="button"
                     className="player__kick"
                     onClick={() =>
-                      setKicking({ id: player.id, name: player.displayName, takeover: !iAmHost })
+                      // 봇은 차단할 것도 물어볼 것도 없다. 바로 뺀다.
+                      player.bot
+                        ? void call('room:kick', { playerId: player.id })
+                        : setKicking({ id: player.id, name: player.displayName, takeover: !iAmHost })
                     }
                     aria-label={
                       iAmHost
@@ -457,6 +471,42 @@ export function RoomPage() {
               </li>
             ))}
           </ul>
+
+          {/* 봇 자리. 방장만 앉히고 빼며, 난이도는 방의 봇 모두에게 같다. */}
+          {(iAmHost || room.players.some((player) => player.bot)) && (
+            <div className="room-bots">
+              {iAmHost && (
+                <button
+                  type="button"
+                  className="btn room-bots__add"
+                  disabled={room.players.length >= room.settings.maxPlayers}
+                  title={room.players.length >= room.settings.maxPlayers ? '정원이 찼습니다' : undefined}
+                  onClick={() => void addBot()}
+                >
+                  + 봇 앉히기
+                </button>
+              )}
+              <div className="bot-level" role="radiogroup" aria-label="봇 난이도">
+                <span className="bot-level__label">
+                  봇 난이도
+                  <Help title="봇" label="봇 설명" text={BOT_HELP} />
+                </span>
+                {BOT_LEVELS.map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    role="radio"
+                    aria-checked={room.settings.botLevel === level}
+                    disabled={!iAmHost}
+                    className={`bot-level__pick ${room.settings.botLevel === level ? 'bot-level__pick--on' : ''}`}
+                    onClick={() => void change({ botLevel: level })}
+                  >
+                    {BOT_LEVEL_LABEL[level]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/*
             보고만 있는 사람들. 자리에 앉은 사람과 같은 목록에 두면 인원수가 헷갈린다 —
@@ -1156,8 +1206,14 @@ function LeaveMessage({ isHost, successorName }: { isHost: boolean; successorNam
  * 이름은 자리에 맞춰 잘리므로 전체 이름이 먼저다. 그 뒤에 지금 상태를 붙인다 —
  * 「자리 비움」이 무슨 뜻인지가 목록에서 제일 자주 나오는 물음이다.
  */
+const BOT_HELP =
+  '빈자리에 봇을 앉혀 사람이 모자란 판을 채웁니다. 뺄 때는 봇 이름 옆 × 를 누릅니다.\n\n' +
+  BOT_LEVELS.map((level) => `${BOT_LEVEL_LABEL[level]} — ${BOT_LEVEL_HINT[level]}`).join('\n') +
+  '\n\n봇도 사람처럼 남의 카드를 모르고 토큰만 보고 맞춥니다. 봇이 함께한 게임은 전적과 골드에 들어가지 않습니다.'
+
 function describePlayer(player: PlayerView, me: string): string {
   const parts = [player.displayName]
+  if (player.bot) parts.push('봇 — 방장이 앉혔습니다')
   if (player.id === me) parts.push('나')
   if (player.isHost) parts.push('방장 — 설정과 시작을 맡습니다')
   if (!player.connected) parts.push('자리 비움 — 접속이 끊겼지만 자리는 잠시 지켜집니다')

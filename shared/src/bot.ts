@@ -63,6 +63,8 @@ export type BotAction =
   | { kind: 'reveal' }
   /** 결과를 봤다 — 다음 판으로. */
   | { kind: 'continue' }
+  /** 게임이 끝나고 누가 재경기를 내면 따른다. */
+  | { kind: 'rematch' }
   /** 망설인다. 잠시 뒤에 다시 생각해야 한다. */
   | { kind: 'wait' }
   /** 퇴장 칩(4라운드). */
@@ -199,6 +201,9 @@ export class BotBrain {
     if (view.phase === 'showdown') {
       this.learn(view)
       return view.continued.includes(this.id) ? null : { kind: 'continue' }
+    }
+    if (view.phase === 'gameOver') {
+      return view.rematch.proposed && !view.rematch.agreed.includes(this.id) ? { kind: 'rematch' } : null
     }
     if (view.phase === 'setup') return this.setupMove(view, hole)
     if (view.phase === 'scanning') return this.scanMove(view, hole)

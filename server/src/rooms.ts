@@ -14,6 +14,7 @@ import {
   MAX_PLAYERS_LIMIT,
   MAX_RANDOM_CHALLENGES,
   MAX_SPECTATORS_LIMIT,
+  BOT_LEVELS,
   MIN_MARKS,
   MIN_PLAYERS,
   POKER_VARIANTS,
@@ -54,7 +55,7 @@ interface Player {
   connected: boolean
   disconnectedAt: number | null
   joinedAt: number
-  /** 사람이 아니다. 튜토리얼에서만 앉는다. */
+  /** 사람이 아니다. 혼자 해보기에서 앉거나, 방장이 대기실에서 앉힌다. */
   bot?: boolean
   /**
    * 걸치고 있는 차림. **로그인한 사람만 있다** — 게스트는 계정이 없어 기본 차림이다.
@@ -223,7 +224,8 @@ export class RoomStore {
       if (room.phase !== 'lobby') {
         return err('WRONG_PHASE', '판이 도는 중에는 관전으로 바꿀 수 없습니다.')
       }
-      if (room.players.length <= 1) {
+      // 봇은 방을 지킬 수 없다 — 사람이 혼자면 물러날 수 없다.
+      if (room.players.filter((player) => !player.bot).length <= 1) {
         return err('INVALID_SETTINGS', '혼자 있는 방에서는 관전으로 바꿀 수 없습니다.')
       }
     }
@@ -310,6 +312,36 @@ export class RoomStore {
     return ok(toView(room))
   }
 
+  /**
+   * 방장이 빈자리에 봇을 앉힌다. 대기실에서만, 정원 안에서만.
+   *
+   * 이름은 「봇1」·「봇2」… 비어 있는 가장 작은 번호다. 사람처럼 꾸미지 않는다 —
+   * 상대가 사람이 아님이 보여야 한다. 빼는 것은 내보내기(`kick`)와 같은 길이다.
+   */
+  addBot(hostId: string): Result<{ room: RoomView; botId: string }> {
+    const room = this.roomOf(hostId)
+    if (!room) return err('NOT_IN_ROOM', '방에 들어와 있지 않습니다.')
+    if (room.tutorial) return err('INVALID_SETTINGS', '혼자 해보기에는 봇을 더 앉힐 수 없습니다.')
+    if (room.hostId !== hostId) return err('NOT_HOST', '방장만 봇을 앉힐 수 있습니다.')
+    if (room.phase !== 'lobby') return err('WRONG_PHASE', '판이 도는 중에는 봇을 앉힐 수 없습니다.')
+    if (room.players.length >= room.settings.maxPlayers) return err('ROOM_FULL', '정원이 찼습니다.')
+
+    const taken = new Set(room.players.filter((p) => p.bot).map((p) => p.nickname))
+    let number = 1
+    while (taken.has(`봇${number}`)) number += 1
+    const now = this.now()
+    const botId = `bot-${room.code}-${now.toString(36)}-${number}`
+    room.players.push({ id: botId, nickname: `봇${number}`, connected: true, disconnectedAt: null, joinedAt: now, bot: true })
+    room.lastActivityAt = now
+    return ok({ room: toView(room), botId })
+  }
+
+  /** 봇 자리들. 소켓 계층이 판을 열 때 이들을 움직일 머리를 붙인다. */
+  botIds(code: string | null): string[] {
+    const room = code ? this.rooms.get(code) : undefined
+    return room ? room.players.filter((player) => player.bot).map((player) => player.id) : []
+  }
+
   /** 이 방이 혼자 해보는 방인가. 소켓 계층이 봇을 움직일지 판단한다. */
   isTutorial(code: string | null): boolean {
     return code ? (this.rooms.get(code)?.tutorial ?? false) : false
@@ -368,7 +400,7 @@ export class RoomStore {
 
     room.players = room.players.filter((p) => p.id !== playerId)
     // 봇만 남은 방은 아무도 없는 방이다. 인원이 0 이 아니라 저절로 닫히지 않으므로 여기서 닫는다.
-    if (room.players.length === 0 || (room.tutorial && !room.players.some((p) => !p.bot))) {
+    if (!room.players.some((p) => !p.bot)) {
       for (const left of [...room.players, ...room.spectators]) this.whereIs.delete(left.id)
       this.rooms.delete(room.code)
       return { room: null, closedCode: room.code }
@@ -513,7 +545,7 @@ export class RoomStore {
       const expiredIds = new Set(expired.map((p) => p.id))
       room.players = room.players.filter((p) => !expiredIds.has(p.id))
 
-      if (room.players.length === 0 || (room.tutorial && !room.players.some((p) => !p.bot))) {
+      if (!room.players.some((p) => !p.bot)) {
         for (const left of room.players) this.whereIs.delete(left.id)
         this.rooms.delete(room.code)
         closedCodes.push(room.code)
@@ -542,6 +574,7 @@ export class RoomStore {
      * 이미 앉아 있는 사람보다 적은 정원의 변형으로는 바꿀 수 없다. 바꾸는 것이 곧
      * 내보내는 것이 되면, 설정 한 칸이 사람을 쫓아내는 단추가 된다.
      */
+    if (!BOT_LEVELS.includes(next.botLevel)) return err('INVALID_SETTINGS', '알 수 없는 봇 난이도입니다.')
     if (next.tokenStyle !== 'official' && next.tokenStyle !== 'sequential') {
       return err('INVALID_SETTINGS', '알 수 없는 토큰 방식입니다.')
     }
@@ -726,7 +759,8 @@ function defaultCodeFactory(): string {
 
 /** 규칙은 공용에 있다. 화면이 「누구에게 넘어갑니다」를 말할 때 같은 규칙을 쓴다. */
 function nextHost(room: Room): string {
-  const byJoin = [...room.players].sort((a, b) => a.joinedAt - b.joinedAt)
+  // 봇은 방장이 될 수 없다. 사람이 없으면 방이 먼저 닫힌다.
+  const byJoin = room.players.filter((p) => !p.bot).sort((a, b) => a.joinedAt - b.joinedAt)
   const next = pickNextHost(byJoin)
   if (!next) throw new Error('남은 사람이 없는데 방장을 찾고 있다')
   return next.id
@@ -744,6 +778,7 @@ function toView(room: Room): RoomView {
       isHost: p.id === room.hostId,
       connected: p.connected,
       equipped: p.equipped,
+      ...(p.bot ? { bot: true } : {}),
     })),
     settings: {
       ...room.settings,
