@@ -10,7 +10,7 @@ import { BotBrain, type BotAction, type BotSecrets } from './bot.ts'
 import type { Game, PrivateNote } from './engine.ts'
 
 export function botSecrets(game: Game, id: string): BotSecrets {
-  return { dealerPick: game.dealerOptionsOf(id), jokerPick: game.jokerPickOf(id) }
+  return { dealerPick: game.dealerOptionsOf(id), jokerPick: game.jokerPickOf(id), shown: game.shownTo(id) }
 }
 
 /** 봇 하나에게 지금 할 일을 묻는다. */

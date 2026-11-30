@@ -20,6 +20,7 @@
 import {
   AUTOMATIC_SPECIALISTS,
   SPECIALIST_NEEDS,
+  fitsFact,
   VARIANTS,
   freshDeck,
   isJoker,
@@ -88,6 +89,8 @@ export type BotAction =
 export interface BotSecrets {
   dealerPick?: { cards: Card[]; need: number } | null
   jokerPick?: Card[] | null
+  /** 「정보원」으로 내가 본 남의 카드(쪽지와 같은 것). */
+  shown?: { fromId: string; card: Card }[]
 }
 
 /** 내 자리가 이만큼 흔들리면(순위 분산 + 어긋남) 퇴장 칩을 먼저 집는다. */
@@ -123,6 +126,8 @@ export class BotBrain {
   private heistKey = ''
   private roundKey = ''
   private particles = new Map<string, Particle[]>()
+  /** 사람마다 마지막으로 맞춰 본 「밝혀진 사실」. 달라지면 손들을 다시 거른다. */
+  private factKeys = new Map<string, string>()
   /** 공용 카드 묶음 → 무작위 손들의 세기(오름차순). */
   private pools = new Map<string, number[]>()
   private steals = 0
@@ -227,7 +232,7 @@ export class BotBrain {
     if (view.discardingId === this.id) return { kind: 'discard', cardIndex: this.discardChoice(view, hole) }
     if (view.silencedId === this.id) return null
 
-    this.remember(view, hole)
+    this.remember(view, hole, secrets)
     const belief = this.weakerOdds(view, hole)
 
     const silenced = view.players.find((player) => player.id === view.silencedId && player.id !== this.id)
@@ -290,12 +295,13 @@ export class BotBrain {
   }
 
   /** 판·라운드가 바뀌었으면 기억을 갈고, 공용에 나온 카드를 쥔 손은 다시 뽑는다. */
-  private remember(view: GameView, hole: readonly Card[]): void {
+  private remember(view: GameView, hole: readonly Card[], secrets: BotSecrets = {}): void {
     const heistKey = `${view.startedAt}:${view.heist}`
     if (heistKey !== this.heistKey) {
       this.heistKey = heistKey
       this.particles.clear()
       this.pools.clear()
+      this.factKeys.clear()
     }
     const roundKey = `${heistKey}:${view.round}`
     if (roundKey !== this.roundKey) {
@@ -315,12 +321,43 @@ export class BotBrain {
 
     const seen = new Set<Card>([...hole, ...view.community])
     const unknown = freshDeck().filter((card) => !seen.has(card))
+    const rules = VARIANTS[view.variant]
     for (const player of view.players) {
       if (player.id === this.id) continue
+      /*
+       * 해결사가 밝힌 것(그림카드 수·합·족보 이름·몇 장)과 정보원으로 본 카드.
+       * 안 맞는 손은 버리고 맞는 손만 다시 뽑는다. 사실이 새로 생길 때 한 번만 거른다.
+       */
+      const facts = view.announcements.flatMap((one) => (one.fact && one.fact.id === player.id ? [one.fact] : []))
+      const must = (secrets.shown ?? [])
+        .filter((one) => one.fromId === player.id && !seen.has(one.card))
+        .map((one) => one.card)
+        .slice(0, view.holeCount)
+      const key = JSON.stringify([facts, must])
+      const fresh = this.factKeys.get(player.id) !== key
+      this.factKeys.set(player.id, key)
+      const fits = (cards: readonly Card[]) =>
+        must.every((card) => cards.includes(card)) && facts.every((fact) => fitsFact(fact, cards, rules))
+
       const list = this.particles.get(player.id) ?? []
-      const kept = list.filter((particle) => particle.hole.every((card) => !seen.has(card)))
+      const kept = list.filter(
+        (particle) => particle.hole.every((card) => !seen.has(card)) && (!fresh || fits(particle.hole)),
+      )
+      const rest = unknown.filter((card) => !must.includes(card))
+      // 드문 사실(예: 스트레이트)이면 맞는 손을 다 못 찾을 수 있다 — 찾은 것을 되풀어 채운다.
+      let budget = facts.length > 0 ? 4000 : 0
       while (kept.length < this.profile.particles) {
-        kept.push({ hole: this.draw(unknown, view.holeCount), strength: [] })
+        const drawn = [...must, ...this.draw(rest, view.holeCount - must.length)]
+        if (budget > 0 && !fits(drawn)) {
+          budget -= 1
+          continue
+        }
+        if (budget === 0 && facts.length > 0 && kept.length > 0 && !fits(drawn)) {
+          const copy = kept[Math.floor(this.rng() * kept.length)]
+          kept.push({ hole: [...copy.hole], strength: [] })
+          continue
+        }
+        kept.push({ hole: drawn, strength: [] })
       }
       this.particles.set(player.id, kept)
     }

@@ -10,6 +10,7 @@ import type { Card } from './cards.ts'
 import type { ChallengeId, SpecialistId } from './extraCards.ts'
 import type { GameMode, PokerVariant } from './protocol.ts'
 import type { ShowdownResult } from './showdown.ts'
+import type { HandFact } from './handFacts.ts'
 
 /** 금고 3개면 승리, 경보 3개면 패배. 그래서 한 게임은 최대 5판이다. */
 export const VAULTS_TO_WIN = 3
@@ -236,6 +237,8 @@ export interface GamePlayerView {
 export interface Announcement {
   playerId: string
   text: string
+  /** 문구가 밝힌 사실을 값으로. 화면은 `text` 만 쓰고, 봇이 이것을 읽는다. */
+  fact?: HandFact
 }
 
 export interface GameView {

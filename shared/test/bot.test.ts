@@ -3,7 +3,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 
-import type { Card, GameView } from '@the-gang/shared'
+import { VARIANTS, cardSum, faceCount, rankCount, type Card, type GameView } from '@the-gang/shared'
 import { BotBrain } from '../src/bot.ts'
 import { Game } from '../src/engine.ts'
 import { applyBotAction, askBot } from '../src/botSeat.ts'
@@ -259,6 +259,72 @@ describe('봇 — 규칙 변형', () => {
     for (const variant of ['vote', 'stud', 'banana', 'spots'] as const) playOne(4, 'normal', 1, { variant, tableReveal })
     // 스캔 둘(망막·지문)을 한꺼번에.
     playOne(4, 'normal', 1, { mode: 'custom', pickedChallenges: [4, 9], tableReveal })
+  })
+})
+
+describe('봇 — 해결사가 밝힌 것 읽기', () => {
+  const particlesOf = (brain: BotBrain, id: string) =>
+    (brain as unknown as { particles: Map<string, { hole: Card[] }[]> }).particles.get(id) ?? []
+
+  it('투자자·계산가·두뇌·도주 운전사가 밝힌 것과 안 맞는 손은 버린다', () => {
+    const view = freshView()
+    const crafted: GameView = {
+      ...view,
+      round: 2,
+      community: ['2c', '7d', 'Ks'] as Card[],
+      announcements: [
+        { playerId: 'b2', text: '', fact: { kind: 'faces', id: 'b2', count: 2 } },
+        { playerId: 'b3', text: '', fact: { kind: 'sum', id: 'b3', total: 21 } },
+      ],
+    }
+    const brain = new BotBrain('b1', 'hard', mulberry32(3))
+    brain.decide(crafted, ['5h', '6s'] as Card[])
+    for (const particle of particlesOf(brain, 'b2')) assert.equal(faceCount(particle.hole), 2)
+    for (const particle of particlesOf(brain, 'b3')) assert.equal(cardSum(particle.hole), 21)
+
+    const asked: GameView = {
+      ...crafted,
+      announcements: [
+        { playerId: 'b1', text: '', fact: { kind: 'rankCount', id: 'b2', rank: 7, count: 1 } },
+        { playerId: 'b3', text: '', fact: { kind: 'holding', id: 'b3', name: '원 페어', community: ['2c', '7d', 'Ks'] as Card[] } },
+      ],
+    }
+    brain.decide(asked, ['5h', '6s'] as Card[])
+    for (const particle of particlesOf(brain, 'b2')) assert.equal(rankCount(particle.hole, 7), 1)
+    const rules = VARIANTS.texas
+    for (const particle of particlesOf(brain, 'b3')) {
+      assert.equal(rules.holding(particle.hole, ['2c', '7d', 'Ks'] as Card[])?.name, '원 페어')
+    }
+  })
+
+  it('정보원으로 본 카드는 그 사람 손에 묶는다', () => {
+    const brain = new BotBrain('b1', 'hard', mulberry32(4))
+    brain.decide(freshView(), ['5h', '6s'] as Card[], { shown: [{ fromId: 'b3', card: 'As' as Card }] })
+    const particles = particlesOf(brain, 'b3')
+    assert.ok(particles.length > 0)
+    for (const particle of particles) assert.ok(particle.hole.includes('As' as Card))
+  })
+
+  it('엔진이 알림에 값을 싣고, 정보원 카드는 본 사람에게만 넘긴다', () => {
+    const ids = ['b1', 'b2', 'b3']
+    const game = new Game(
+      'SIM',
+      ids.map((id) => ({ id, nickname: id, connected: true })),
+      { mode: 'custom', rng: mulberry32(9), lockMs: 0, autoConfirmMs: 0, specialistRounds: [8, null, null, null, null], specialistOnLoss: false },
+    )
+    const facts = game.view().announcements.map((one) => one.fact)
+    assert.equal(facts.length, 3)
+    ids.forEach((id, at) => assert.deepEqual(facts[at], { kind: 'sum', id, total: cardSum(game.handOf(id)!) }))
+
+    const informant = new Game(
+      'SIM',
+      ids.map((id) => ({ id, nickname: id, connected: true })),
+      { mode: 'custom', rng: mulberry32(9), lockMs: 0, autoConfirmMs: 0, specialistRounds: [1, null, null, null, null], specialistOnLoss: false },
+    )
+    for (const id of ids) informant.voteSpecialist(id, 'b1')
+    assert.equal(informant.useSpecialist('b1', { targetId: 'b2', cardIndex: 0 }).ok, true)
+    assert.deepEqual(informant.shownTo('b2'), [{ fromId: 'b1', card: informant.handOf('b1')![0] }])
+    assert.deepEqual(informant.shownTo('b3'), [])
   })
 })
 

@@ -69,6 +69,7 @@ import {
 } from '@the-gang/shared'
 
 import { ExtraDealer } from './extraDealer.ts'
+import { cardSum, faceCount, rankCount, type HandFact } from './handFacts.ts'
 
 function err<T>(code: ErrorCode, message: string): Result<T> {
   return { ok: false, code, message }
@@ -236,6 +237,8 @@ export class Game {
   private revealAt: number | null = null
   /** 지금 차례인 사람이 연 카드(손패 자리). 다 열면 다음 차례로 넘어간다. */
   private revealOpened: number[] = []
+  /** 이번 판에 「정보원」으로 보여 준 카드. 본 사람 자리에만 가는 정보다. */
+  private shownCards: { toId: string; fromId: string; card: Card }[] = []
   private revealJudged: ShowdownResult | null = null
   /** 아직 묻지 않은 스캔. 마지막 사람 차례가 오면 연다. */
   private pendingScan: ('rank' | 'category')[] = []
@@ -564,6 +567,7 @@ export class Game {
     this.exited.clear()
     this.showdown = null
     this.announcements = []
+    this.shownCards = []
     // 저절로 발동하는 카드는 「쓸지 말지」를 물을 것이 없으니 이미 쓴 것으로 둔다.
     this.specialistUsed =
       this.specialist === null || AUTOMATIC_SPECIALISTS.includes(this.specialist)
@@ -825,18 +829,14 @@ export class Game {
 
     this.announcements = this.seats.map((seat, index) => {
       if (this.specialist === 3) {
-        const faces = seat.hole.filter((card) => FACE_RANKS.has(rankOf(card))).length
-        return { playerId: seat.id, text: `${names[index]} — 그림카드 ${faces}장` }
+        const faces = faceCount(seat.hole)
+        return { playerId: seat.id, text: `${names[index]} — 그림카드 ${faces}장`, fact: { kind: 'faces', id: seat.id, count: faces } }
       }
       // 계산가: 2~10 은 그대로, J·Q·K 는 10, A 는 11.
-      const sum = seat.hole.reduce((total, card) => {
-        if (isWild(card) || isJoker(card)) return total
-        const value = rankValueOf(card)
-        return total + (value === 14 ? 11 : Math.min(value, 10))
-      }, 0)
+      const sum = cardSum(seat.hole)
       // 와일드카드는 숫자가 없다. 셈에서 빼고 있다는 것만 알린다.
       const wild = seat.hole.some(isWild) ? ' + 만능' : ''
-      return { playerId: seat.id, text: `${names[index]} — 합 ${sum}${wild}` }
+      return { playerId: seat.id, text: `${names[index]} — 합 ${sum}${wild}`, fact: { kind: 'sum', id: seat.id, total: sum } }
     })
   }
 
@@ -937,11 +937,12 @@ export class Game {
     }
 
     let note: PrivateNote | null = null
-    const say = (text: string) => this.announcements.push({ playerId, text })
+    const say = (text: string, fact?: HandFact) => this.announcements.push({ playerId, text, ...(fact ? { fact } : {}) })
 
     switch (this.specialist) {
       case 1: {
         // 무엇을 보여줬는지는 본 사람만 안다. 모두에게는 「보여줬다」는 사실만 남는다.
+        this.shownCards.push({ toId: target!.id, fromId: playerId, card: actor.hole[cardIndex] })
         note = {
           toId: target!.id,
           heist: this.heist,
@@ -954,13 +955,19 @@ export class Game {
       }
       case 2: {
         // 족보 이름만. 「원 페어」까지고 무슨 페어인지는 밝히지 않는다.
-        const holding = this.rules.holding(actor.hole, this.communityOf(playerId))
-        say(`${this.nameOf(playerId)} — ${holding?.name ?? '알 수 없음'}`)
+        const community = [...this.communityOf(playerId)]
+        const name = this.rules.holding(actor.hole, community)?.name ?? '알 수 없음'
+        say(`${this.nameOf(playerId)} — ${name}`, { kind: 'holding', id: playerId, name, community })
         break
       }
       case 4: {
-        const count = target!.hole.filter((card) => rankValueOf(card) === input.value).length
-        say(`${this.nameOf(target!.id)} — ${rankLabel(input.value!)} ${count}장`)
+        const count = rankCount(target!.hole, input.value!)
+        say(`${this.nameOf(target!.id)} — ${rankLabel(input.value!)} ${count}장`, {
+          kind: 'rankCount',
+          id: target!.id,
+          rank: input.value!,
+          count,
+        })
         break
       }
       case 5: {
@@ -1423,6 +1430,11 @@ export class Game {
     const id = this.revealOrder[this.revealedCount]
     const seat = this.seats.find((s) => s.id === id)
     this.revealAt = seat ? this.now() + (seat.connected ? REVEAL_TIMEOUT_MS : REVEAL_AWAY_MS) : null
+  }
+
+  /** 이 자리가 「정보원」으로 본 카드들 — 쪽지로 받은 것과 같다. */
+  shownTo(playerId: string): { fromId: string; card: Card }[] {
+    return this.shownCards.filter((one) => one.toId === playerId).map(({ fromId, card }) => ({ fromId, card }))
   }
 
   /**
