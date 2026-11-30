@@ -9,10 +9,12 @@
  */
 
 import { useEffect, useState } from 'react'
+import { BOT_LEVELS, BOT_LEVEL_HINT, BOT_LEVEL_LABEL } from '@the-gang/shared'
 import { Link, useNavigate } from 'react-router-dom'
 
 import { logout, useSession } from '../lib/auth.ts'
 import { getNickname, setNickname as saveNickname } from '../lib/identity.ts'
+import { usePrefs } from '../lib/prefs.ts'
 import { createRoom } from '../lib/rooms.ts'
 import { startTutorial } from '../lib/solo.ts'
 import { useConnected } from '../lib/socket.ts'
@@ -35,6 +37,7 @@ export function HomePage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const connected = useConnected()
+  const [prefs, setPrefs] = usePrefs()
 
   async function makeRoom() {
     if (!me) return
@@ -56,7 +59,7 @@ export function HomePage() {
   function practice() {
     const name = me?.nickname || getNickname() || SOLO_NAME
     saveNickname(name)
-    navigate(`/rooms/${startTutorial(name)}/game`)
+    navigate(`/rooms/${startTutorial(name, prefs.botLevel)}/game`)
   }
 
   return (
@@ -131,6 +134,21 @@ export function HomePage() {
           >
             혼자 해보기 — 봇 2명과 연습
           </button>
+          <div className="bot-level" role="radiogroup" aria-label="봇 난이도">
+            {BOT_LEVELS.map((level) => (
+              <button
+                key={level}
+                type="button"
+                role="radio"
+                aria-checked={prefs.botLevel === level}
+                className={`bot-level__pick ${prefs.botLevel === level ? 'bot-level__pick--on' : ''}`}
+                onClick={() => setPrefs({ botLevel: level })}
+              >
+                {BOT_LEVEL_LABEL[level]}
+              </button>
+            ))}
+          </div>
+          <p className="bot-level__hint">{BOT_LEVEL_HINT[prefs.botLevel]}</p>
         </div>
       </div>
     </main>

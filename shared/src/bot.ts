@@ -1,0 +1,425 @@
+/**
+ * 봇의 머리.
+ *
+ * **자리에 앉은 한 사람이 받는 것만 받는다** — 판 화면(`GameView`)과 자기 손패. `Game` 은
+ * 만지지 않는다. 남의 패를 엿볼 길이 구조로 없으니, 혼자 해보기(화면 안)와 사람 방(서버)에
+ * 같은 코드를 그대로 끼운다.
+ *
+ * 생각하는 법:
+ * 1. 상대마다 「있을 법한 손」을 여럿 뽑아 두고, 그 사람이 라운드마다 쥔 토큰과 얼마나
+ *    맞는지로 무게를 준다(신호 읽기). 쥔 번호가 쌓일수록 범위가 좁아진다.
+ * 2. 그 손들과 내 손을 겨뤄 「상대마다 나보다 약할 확률」을 낸다. 합이 내 아래에 있을
+ *    사람 수의 기대값이고, 거기 1을 더한 것이 내가 노릴 번호다.
+ * 3. 집을 수 있는 번호마다 값을 매긴다 — 노린 번호와의 거리, 지금 남들이 쥔 번호와의
+ *    어긋남, 뺏는 값, 바꾸는 값. 가장 싼 것을 고른다.
+ *
+ * 토큰은 「지금 패」 기준 선언이라는 약속(안내 대본)을 따른다. 그래야 사람이 봇을 읽고,
+ * 봇도 사람을 같은 잣대로 읽는다.
+ */
+
+import {
+  VARIANTS,
+  freshDeck,
+  rankValueOf,
+  type BotLevel,
+  type Card,
+  type GameView,
+  type VariantRules,
+} from '@the-gang/shared'
+
+export interface BotProfile {
+  /** 노리는 번호에 얹는 흔들림(번호 칸 단위 표준편차). 일부러 하는 실수다. */
+  noise: number
+  /** 남의 토큰을 얼마나 흐리게 읽는가. 클수록 신호를 덜 믿는다. */
+  readBlur: number
+  /** 남이 쥔 것을 뺏을 때 치르는 값. 클수록 덜 뺏는다. */
+  stealCost: number
+  /** 쥔 것을 다른 번호로 바꿀 때 치르는 값. 왔다 갔다를 막는다. */
+  switchCost: number
+  /** 한 라운드에 뺏는 최대 횟수. 봇끼리 뺏고 뺏기는 싸움을 끊는다. */
+  maxSteals: number
+  /** 어긋남이 남은 채로 확정을 미루는 최대 번 수. */
+  patience: number
+  /** 상대 한 명당 뽑아 두는 손의 수. */
+  particles: number
+  /** 한 번 움직이기까지 두는 사이(ms). 망설일수록 위쪽으로 간다. */
+  think: [number, number]
+}
+
+/*
+ * 값은 봇끼리 수백 판을 돌려 성공률을 보고 맞췄다(test/bot.test.ts 의 측정).
+ * 쉬움은 남의 토큰을 거의 안 보고, 어려움은 잘 안 틀린다.
+ */
+export const BOT_PROFILES: Record<BotLevel, BotProfile> = {
+  easy: { noise: 0.9, readBlur: 0.4, stealCost: 2.6, switchCost: 0.6, maxSteals: 1, patience: 0, particles: 60, think: [1100, 2300] },
+  normal: { noise: 0.4, readBlur: 0.15, stealCost: 1.8, switchCost: 0.35, maxSteals: 2, patience: 1, particles: 120, think: [800, 1900] },
+  hard: { noise: 0.1, readBlur: 0.06, stealCost: 1.8, switchCost: 0.3, maxSteals: 3, patience: 2, particles: 200, think: [600, 1500] },
+}
+
+export type BotAction =
+  | { kind: 'take'; token: number }
+  | { kind: 'ready' }
+  | { kind: 'reveal' }
+  /** 결과를 봤다 — 다음 판으로. */
+  | { kind: 'continue' }
+  /** 망설인다. 잠시 뒤에 다시 생각해야 한다. */
+  | { kind: 'wait' }
+
+/** 기준 손 묶음의 크기. 백분위를 잴 자리다. */
+const POOL = 160
+
+/** 어긋남 하나의 값. 노린 번호에서 한 칸 벗어나는 것보다 무겁다. */
+const VIOLATION = 1.5
+
+/** 버릇을 믿기 전에 깔아 두는 「버릇 없음」의 무게(라운드 수). 몇 판은 봐야 기운다. */
+const HABIT_PRIOR = 6
+
+/** 한 사람의 버릇 — 쥔 번호가 실제 세기보다 얼마나 높게(+)·낮게(−) 나왔나. */
+interface Habit {
+  sum: number
+  count: number
+}
+
+interface Particle {
+  hole: Card[]
+  /** 라운드(1..4)별 세기. 한 번 잰 것은 다시 재지 않는다. */
+  strength: (number | undefined)[]
+}
+
+export class BotBrain {
+  readonly id: string
+  readonly profile: BotProfile
+  private readonly rng: () => number
+
+  /** 지금 판의 열쇠. 바뀌면 기억을 비운다. */
+  private heistKey = ''
+  private roundKey = ''
+  private particles = new Map<string, Particle[]>()
+  /** 공용 카드 묶음 → 무작위 손들의 세기(오름차순). */
+  private pools = new Map<string, number[]>()
+  private steals = 0
+  /** 이번 라운드에 내 것을 가져간 사람들. 바로 되뺏으면 싸움이 된다. */
+  private lostTo = new Set<string>()
+  /** 지난번에 쥐고 있던 번호. 사라졌으면 누가 가져갔는지 본다. */
+  private held: number | null = null
+  private hesitations = 0
+  /** 사람마다의 버릇. 판이 끝나 패가 열릴 때마다 쌓이고, 판이 바뀌어도 남는다. */
+  private habits = new Map<string, Habit>()
+  private learnedKey = ''
+  /** 마지막으로 잰 어긋남. 망설이는 시간에 쓴다. */
+  private doubt = 0
+
+  constructor(id: string, level: BotLevel | BotProfile = 'normal', rng: () => number = Math.random) {
+    this.id = id
+    this.profile = typeof level === 'string' ? BOT_PROFILES[level] : level
+    this.rng = rng
+  }
+
+  /** 다음 한 수까지 둘 사이. 망설임이 클수록 오래 본다. */
+  thinkMs(): number {
+    const [low, high] = this.profile.think
+    const lean = Math.min(1, this.doubt) * 0.5 + this.rng() * 0.5
+    return Math.round(low + (high - low) * lean)
+  }
+
+  /** 지금 할 일 하나. 할 것이 없으면 null. */
+  decide(view: GameView, hole: readonly Card[]): BotAction | null {
+    const me = view.players.find((player) => player.id === this.id)
+    if (!me) return null
+
+    if (view.phase === 'revealing') {
+      return view.reveal?.order[view.reveal.revealed] === this.id ? { kind: 'reveal' } : null
+    }
+    if (view.phase === 'showdown') {
+      this.learn(view)
+      return view.continued.includes(this.id) ? null : { kind: 'continue' }
+    }
+    if (view.phase !== 'picking' || hole.length === 0) return null
+    // 다른 단계(조커 바꾸기·변화 투표·딜러 고르기)가 열려 있으면 토큰을 못 만진다.
+    if (view.jokerPicking.length > 0 || view.changeVote?.open || view.dealer?.picking) return null
+    if (view.silencedId === this.id) return null
+
+    this.remember(view, hole)
+    const belief = this.weakerOdds(view, hole)
+    const choice = this.choose(view, belief)
+
+    if (choice !== null && choice !== me.currentToken) {
+      if (this.holderOf(view, choice)) this.steals += 1
+      this.hesitations = 0
+      this.held = choice
+      return { kind: 'take', token: choice }
+    }
+    if (me.currentToken === null) return view.lockedTokens.length > 0 ? { kind: 'wait' } : null
+    if (me.ready || !view.canConfirm) return null
+
+    // 어긋남이 남았으면 잠깐 더 본다 — 누가 비켜 줄 수도 있다. 오래는 아니다.
+    if (this.doubt > 0.6 && this.hesitations < this.profile.patience) {
+      this.hesitations += 1
+      return { kind: 'wait' }
+    }
+    return { kind: 'ready' }
+  }
+
+  /**
+   * 판이 끝나 패가 열렸다. 그 사람이 라운드마다 쥔 번호와, 그 패가 그때 실제로 어디쯤이었는지를
+   * 견주어 버릇으로 쌓는다. 「늘 한 칸 낮게 쥔다」는 사람의 3번을 다음 판부터 조금 높게 읽는다.
+   */
+  private learn(view: GameView): void {
+    const key = `${view.startedAt}:${view.heist}`
+    if (key === this.learnedKey) return
+    this.learnedKey = key
+    const n = view.players.length
+    const rules = VARIANTS[view.variant]
+    view.players.forEach((player, at) => {
+      if (player.id === this.id || !player.hole) return
+      const habit = this.habits.get(player.id) ?? { sum: 0, count: 0 }
+      player.history.forEach((token, index) => {
+        const round = index + 1
+        // 변화 투표는 지난 공용이 남아 있지 않다. 마지막 라운드만 잰다.
+        if (token === null || (rules.changeVote && round < 4)) return
+        const strength = strengthOf(rules, player.hole!, this.communityAt(view, at, round))
+        habit.sum += token / (n + 1) - this.percentile(view, at, round, strength)
+        habit.count += 1
+      })
+      this.habits.set(player.id, habit)
+    })
+  }
+
+  /** 그 사람의 번호를 읽을 때 빼 줄 몫. 볼 판이 적으면 0 쪽으로 당긴다. */
+  private habitOf(playerId: string): number {
+    const habit = this.habits.get(playerId)
+    return habit ? habit.sum / (habit.count + HABIT_PRIOR) : 0
+  }
+
+  /** 판·라운드가 바뀌었으면 기억을 갈고, 공용에 나온 카드를 쥔 손은 다시 뽑는다. */
+  private remember(view: GameView, hole: readonly Card[]): void {
+    const heistKey = `${view.startedAt}:${view.heist}`
+    if (heistKey !== this.heistKey) {
+      this.heistKey = heistKey
+      this.particles.clear()
+      this.pools.clear()
+    }
+    const roundKey = `${heistKey}:${view.round}`
+    if (roundKey !== this.roundKey) {
+      this.roundKey = roundKey
+      this.steals = 0
+      this.hesitations = 0
+      this.lostTo.clear()
+      this.held = null
+    }
+    const me = view.players.find((player) => player.id === this.id)
+    if (this.held !== null && me?.currentToken !== this.held) {
+      const taker = view.players.find((player) => player.id !== this.id && player.currentToken === this.held)
+      if (taker) this.lostTo.add(taker.id)
+    }
+    this.held = me?.currentToken ?? null
+
+    const seen = new Set<Card>([...hole, ...view.community])
+    const unknown = freshDeck().filter((card) => !seen.has(card))
+    for (const player of view.players) {
+      if (player.id === this.id) continue
+      const list = this.particles.get(player.id) ?? []
+      const kept = list.filter((particle) => particle.hole.every((card) => !seen.has(card)))
+      while (kept.length < this.profile.particles) {
+        kept.push({ hole: this.draw(unknown, view.holeCount), strength: [] })
+      }
+      this.particles.set(player.id, kept)
+    }
+  }
+
+  /** 상대마다 「나보다 약할 확률」. */
+  private weakerOdds(view: GameView, hole: readonly Card[]): Map<string, number> {
+    const rules = VARIANTS[view.variant]
+    const seats = view.players.length
+    const myAt = view.players.findIndex((player) => player.id === this.id)
+    const mine = strengthOf(rules, hole, rules.communityFor(view.community, myAt, seats))
+
+    const odds = new Map<string, number>()
+    view.players.forEach((player, at) => {
+      if (player.id === this.id) return
+      const particles = this.particles.get(player.id) ?? []
+      const weights = this.weights(view, player, at, particles)
+      let total = 0
+      let weaker = 0
+      particles.forEach((particle, index) => {
+        const theirs = this.strengthAt(view, particle, at, view.round)
+        const w = weights[index]
+        total += w
+        weaker += theirs < mine ? w : theirs === mine ? w / 2 : 0
+      })
+      odds.set(player.id, total > 0 ? weaker / total : 0.5)
+    })
+    return odds
+  }
+
+  /**
+   * 손 하나가 그 사람이 쥔 토큰들과 얼마나 맞는가.
+   *
+   * n 명 중 t 번째로 약한 사람의 백분위는 평균 t/(n+1) 근처에 모인다(순서통계량).
+   * 그 퍼짐에 내가 신호를 흐리게 읽는 만큼을 더해 정규분포로 본다. 지금 쥐고 있는
+   * 토큰은 아직 바뀔 수 있으니 더 흐리게 읽는다.
+   */
+  private weights(view: GameView, player: GameView['players'][number], at: number, particles: Particle[]): number[] {
+    const n = view.players.length
+    const rules = VARIANTS[view.variant]
+    const signals: { round: number; token: number; blur: number }[] = []
+    // 변화 투표는 지난 라운드의 공용이 지금과 달라 그때의 손을 다시 잴 수 없다.
+    if (!rules.changeVote) {
+      player.history.forEach((token, index) => {
+        if (token !== null && index + 1 < view.round) signals.push({ round: index + 1, token, blur: this.profile.readBlur })
+      })
+    }
+    if (player.currentToken !== null) {
+      signals.push({ round: view.round, token: player.currentToken, blur: this.profile.readBlur * 1.6 })
+    }
+    if (signals.length === 0) return particles.map(() => 1)
+
+    const logs = particles.map((particle) => {
+      let log = 0
+      for (const signal of signals) {
+        const strength = this.strengthAt(view, particle, at, signal.round)
+        const q = this.percentile(view, at, signal.round, strength)
+        const t = signal.token
+        const mean = t / (n + 1) - this.habitOf(player.id)
+        const spread = (t * (n - t + 1)) / ((n + 1) * (n + 1) * (n + 2)) + signal.blur * signal.blur
+        log -= ((q - mean) * (q - mean)) / (2 * spread)
+      }
+      return log
+    })
+    const top = Math.max(...logs)
+    return logs.map((log) => Math.exp(log - top))
+  }
+
+  /** 그 사람이 그 라운드에 쓸 수 있던 공용 카드. */
+  private communityAt(view: GameView, at: number, round: number): readonly Card[] {
+    const rules = VARIANTS[view.variant]
+    const seats = view.players.length
+    const shown = rules.changeVote ? view.community : view.community.slice(0, rules.dealt(round as 1, seats))
+    return rules.communityFor(shown, at, seats)
+  }
+
+  private strengthAt(view: GameView, particle: Particle, at: number, round: number): number {
+    const cached = particle.strength[round]
+    if (cached !== undefined) return cached
+    const value = strengthOf(VARIANTS[view.variant], particle.hole, this.communityAt(view, at, round))
+    particle.strength[round] = value
+    return value
+  }
+
+  /** 무작위 손들 사이에서 이 세기가 어디쯤인가(0..1). */
+  private percentile(view: GameView, at: number, round: number, strength: number): number {
+    const community = this.communityAt(view, at, round)
+    const key = community.join('')
+    let pool = this.pools.get(key)
+    if (!pool) {
+      const seen = new Set<Card>(community)
+      const unknown = freshDeck().filter((card) => !seen.has(card))
+      const rules = VARIANTS[view.variant]
+      pool = Array.from({ length: POOL }, () => strengthOf(rules, this.draw(unknown, view.holeCount), community))
+      pool.sort((a, b) => a - b)
+      this.pools.set(key, pool)
+    }
+    let below = 0
+    let equal = 0
+    for (const value of pool) {
+      if (value < strength) below += 1
+      else if (value === strength) equal += 1
+      else break
+    }
+    return (below + equal / 2) / pool.length
+  }
+
+  /**
+   * 어느 번호를 쥘 것인가. 쥘 수 있는 번호마다 값을 매겨 가장 싼 것.
+   *
+   * 남이 쥔 번호와의 어긋남: 나보다 약하다고 본 사람이 내 위 번호를 쥐었거나, 세다고 본
+   * 사람이 아래 번호를 쥐었으면 그 확률만큼 값을 치른다. 뺏으면 그 사람은 다시 고를
+   * 것이므로 그 사람과의 어긋남은 세지 않는다.
+   */
+  private choose(view: GameView, odds: Map<string, number>): number | null {
+    const me = view.players.find((player) => player.id === this.id)!
+    const expected = [...odds.values()].reduce((sum, p) => sum + p, 0)
+    const target = expected + 1 + this.gauss() * this.profile.noise
+
+    const locked = new Set(view.lockedTokens)
+    const stuck = new Set(view.stuckTokens)
+    const options: number[] = []
+    for (const token of view.centerTokens) if (!locked.has(token)) options.push(token)
+    if (me.currentToken !== null) options.push(me.currentToken)
+    if (this.steals < this.profile.maxSteals) {
+      for (const player of view.players) {
+        const token = player.currentToken
+        if (player.id === this.id || token === null || player.ready) continue
+        if (locked.has(token) || stuck.has(token)) continue
+        options.push(token)
+      }
+    }
+    // 붙박이(소음 감지기·환기구)로 내 것이 굳었으면 옮길 수 없다.
+    if (me.currentToken !== null && stuck.has(me.currentToken)) return me.currentToken
+    if (options.length === 0) return null
+
+    let best: number | null = null
+    let bestCost = Number.POSITIVE_INFINITY
+    let bestDoubt = 0
+    for (const token of options) {
+      const holder = this.holderOf(view, token)
+      let violation = 0
+      for (const player of view.players) {
+        if (player.id === this.id || player.id === holder?.id || player.currentToken === null) continue
+        const p = odds.get(player.id) ?? 0.5
+        violation += player.currentToken < token ? 1 - p : p
+      }
+      let cost = Math.abs(token - target) + VIOLATION * violation
+      if (holder) cost += this.profile.stealCost * (this.lostTo.has(holder.id) ? 2.5 : 1)
+      if (me.currentToken !== null && token !== me.currentToken) cost += this.profile.switchCost
+      if (cost < bestCost) {
+        best = token
+        bestCost = cost
+        bestDoubt = violation
+      }
+    }
+    this.doubt = bestDoubt
+    return best
+  }
+
+  private holderOf(view: GameView, token: number) {
+    return view.players.find((player) => player.id !== this.id && player.currentToken === token) ?? null
+  }
+
+  private draw(cards: readonly Card[], count: number): Card[] {
+    const picked = new Set<number>()
+    while (picked.size < Math.min(count, cards.length)) picked.add(Math.floor(this.rng() * cards.length))
+    return [...picked].map((index) => cards[index])
+  }
+
+  private gauss(): number {
+    const u = Math.max(this.rng(), 1e-9)
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * this.rng())
+  }
+}
+
+/** 손의 세기를 수 하나로. 같은 라운드의 손끼리만 견준다. */
+export function strengthOf(rules: VariantRules, hole: readonly Card[], community: readonly Card[]): number {
+  if (hole.length + community.length >= 5) {
+    try {
+      return rules.evaluate(hole, community).score.reduce((acc, part, index) => acc + part / Math.pow(64, index), 0)
+    } catch {
+      // 오마하처럼 공용이 덜 깔려 짝이 안 맞는 판은 아래 어림으로 간다.
+    }
+  }
+  return partialStrength([...hole, ...community])
+}
+
+/** 다섯 장이 안 될 때 — 같은 끗수 묶음(페어·트리플…)과 높은 카드만으로 어림한다. */
+function partialStrength(cards: readonly Card[]): number {
+  const counts = new Map<number, number>()
+  for (const card of cards) {
+    if (card[0] === 'Z') continue
+    const value = rankValueOf(card)
+    counts.set(value, (counts.get(value) ?? 0) + 1)
+  }
+  const groups = [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])
+  const shape = groups.map(([, count]) => count)
+  const category = shape[0] >= 4 ? 7 : shape[0] === 3 ? 3 : shape[0] === 2 && shape[1] === 2 ? 2 : shape[0] === 2 ? 1 : 0
+  return groups.reduce((acc, [rank], index) => acc + rank / Math.pow(64, index + 1), category)
+}

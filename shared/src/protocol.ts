@@ -50,6 +50,22 @@ export const VARIANT_HINT: Record<PokerVariant, string> = {
     '카드 2장을 받고 공용 카드 5장이 처음부터 다 깔립니다. 2·3·4라운드가 시작될 때마다 말없이 바꿀 공용 카드 한 장을 함께 고르고, 표가 가장 많은 카드(같으면 그 카드들 모두)를 새 카드로 바꿉니다.',
 }
 
+/** 봇 난이도. 값은 `bot.ts` 의 BOT_PROFILES 가 정한다. */
+export const BOT_LEVELS = ['easy', 'normal', 'hard'] as const
+export type BotLevel = (typeof BOT_LEVELS)[number]
+
+export const BOT_LEVEL_LABEL: Record<BotLevel, string> = {
+  easy: '쉬움',
+  normal: '보통',
+  hard: '어려움',
+}
+
+export const BOT_LEVEL_HINT: Record<BotLevel, string> = {
+  easy: '자주 헷갈리고, 남의 토큰을 잘 안 봅니다.',
+  normal: '남의 토큰을 읽고, 확신이 서면 토큰을 뺏어 옵니다.',
+  hard: '신호를 꼼꼼히 읽고 잘 틀리지 않습니다.',
+}
+
 /** 방 설정. 지금은 기본값 고정으로 시작하고, UI 는 자리만 잡아둔다. */
 export const GAME_MODES = ['basic', 'advanced', 'professional', 'masterThief', 'custom'] as const
 export type GameMode = (typeof GAME_MODES)[number]

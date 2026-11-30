@@ -51,8 +51,8 @@ function makeTutorial(seed = 3) {
   return { game, tutorial, tips, moves: () => moves }
 }
 
-/** 예약해 둔 한 수가 돌아올 때까지 기다린다. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+/** 예약해 둔 한 수가 돌아올 때까지 기다린다. 봇 판단이 수 ms 걸려, 시험을 함께 돌리면 20ms 로는 모자랐다. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 100))
 
 describe('혼자 해보기', () => {
   it('안내마다 지금 할 일이 적혀 있다', () => {
@@ -92,17 +92,18 @@ describe('혼자 해보기', () => {
     ctx.tutorial.stop()
   })
 
-  it('봇은 사람이 쥔 토큰을 뺏지 않는다', async () => {
+  it('봇은 사람이 확정한 토큰을 뺏지 않는다', async () => {
     const ctx = makeTutorial()
     ctx.tutorial.poke()
     await settle()
     ctx.tutorial.resume()
     await settle()
 
-    // 봇이 자리를 잡은 뒤 사람이 남은 하나를 집는다. 그 뒤로 봇을 계속 돌려도 그대로여야 한다.
+    // 봇이 자리를 잡은 뒤 사람이 남은 하나를 집고 확정한다. 그 뒤로 봇을 계속 돌려도 그대로여야 한다.
     const free = ctx.game.view().centerTokens
     assert.equal(free.length, 1, '셋 중 둘은 봇이 가져갔다')
     assert.equal(ctx.game.takeToken('human', free[0]).ok, true)
+    assert.equal(ctx.game.setReady('human', true).ok, true)
 
     ctx.tutorial.poke()
     await settle()

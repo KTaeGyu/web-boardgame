@@ -4,36 +4,17 @@
  * 규칙은 하나도 새로 쓰지 않는다 — 봇도 Game 안에서는 그냥 자리 하나다. 여기 있는 것은
  * 「봇이 언제 무엇을 누르는가」와 「어디서 멈춰 무엇을 알려주는가」뿐이다.
  *
- * 봇은 서로의 패를 안다. 그래서 봇끼리는 순서를 틀리지 않고, 서로의 토큰을 뺏지도 않는다.
- * 사람만이 틀릴 수 있고, 사람이 봇의 토큰을 뺏으면 봇은 군말 없이 남은 것에서 다시 고른다.
+ * 봇의 머리는 `bot.ts` 다. 자리 하나가 받는 것(판 화면 + 자기 손패)만 받으므로 봇끼리도
+ * 서로의 패를 모르고, 사람과 똑같이 토큰만 보고 맞춘다.
  *
  * 안내가 떠 있는 동안에는 판이 멈춘다. 읽는 사이에 봇이 움직이면 무엇을 읽었는지와
  * 화면에 무슨 일이 벌어졌는지가 어긋난다.
  */
 
-import {
-  compareHands,
-  evaluateHoleAndCommunity,
-  freshDeck,
-  shuffle,
-  type Card,
-  type GameView,
-} from '@the-gang/shared'
+import type { BotLevel, GameView } from '@the-gang/shared'
 
+import { BotBrain, type BotAction } from './bot.ts'
 import type { Game } from './engine.ts'
-
-/**
- * 봇이 한 번 움직이기까지 두는 사이.
- *
- * 3초로 두었더니 한 라운드에 봇 대기만 12초였다 — 집기 둘, 확정 둘. 배우는 사람이
- * 멍하니 기다리는 시간이 되어 1초로 줄였다. 「생각하고 움직인다」는 느낌은 그대로 남는다.
- */
-export const BOT_DELAY_MS = 1000
-
-/** 백분위를 어림하는 표본 수. 늘려도 판단이 크게 달라지지 않는다. */
-const SAMPLES = 120
-
-const RANK_ORDER = '23456789TJQKA'
 
 export interface TutorialTip {
   title: string
@@ -108,12 +89,6 @@ export const TIPS: TutorialTip[] = [
   },
 ]
 
-interface Bot {
-  id: string
-  /** 이번 판에서 이 봇의 손. 상대의 것도 알고 있으므로 순서를 틀리지 않는다. */
-  hole: Card[]
-}
-
 export interface TutorialHooks {
   /** 봇이 무언가 눌렀다. 화면을 새로 보내야 한다. */
   onMoved: () => void
@@ -129,10 +104,13 @@ export interface TutorialHooks {
  */
 export class Tutorial {
   private readonly game: Game
-  private readonly bots: Bot[]
+  private readonly bots: BotBrain[]
   private readonly humanId: string
   private readonly hooks: TutorialHooks
-  private readonly delayMs: number
+  /** 시험에서 사이를 고정한다. 없으면 봇마다 망설임에 따라 다르다. */
+  private readonly delayMs: number | null
+  /** 이번에 먼저 생각해 볼 봇. 돌아가며 맡아야 한 봇만 바쁘지 않다. */
+  private turn = 0
 
   private timer: NodeJS.Timeout | null = null
   private fired = 0
@@ -144,21 +122,19 @@ export class Tutorial {
     humanId: string,
     botIds: string[],
     hooks: TutorialHooks,
-    options: { delayMs?: number } = {},
+    options: { delayMs?: number; level?: BotLevel; rng?: () => number } = {},
   ) {
     this.game = game
     this.humanId = humanId
     this.hooks = hooks
-    this.delayMs = options.delayMs ?? BOT_DELAY_MS
-    this.bots = botIds.map((id) => ({ id, hole: game.handOf(id) ?? [] }))
+    this.delayMs = options.delayMs ?? null
+    this.bots = botIds.map((id) => new BotBrain(id, options.level ?? 'normal', options.rng))
   }
 
   /** 상태가 달라졌다. 알릴 것이 있으면 멈추고, 없으면 다음 한 수를 예약한다. */
   poke(): void {
     if (this.stopped) return
     this.clear()
-    // 손패는 판이 바뀌면 갈린다. 봇이 아는 것도 그때 함께 갱신한다.
-    for (const bot of this.bots) bot.hole = this.game.handOf(bot.id) ?? bot.hole
 
     const view = this.game.view()
     const tip = TIPS[this.fired]
@@ -176,10 +152,18 @@ export class Tutorial {
     }
     if (this.waiting) return
 
+    this.schedule()
+  }
+
+  private schedule(): void {
+    const bot = this.bots[this.turn % this.bots.length]
     this.timer = setTimeout(() => {
       this.timer = null
-      if (this.act()) this.hooks.onMoved()
-    }, this.delayMs)
+      const moved = this.act()
+      if (moved === 'moved') this.hooks.onMoved()
+      // 망설이는 봇이 있으면 판이 그대로여도 다시 들여다본다.
+      else if (moved === 'wait' && !this.stopped) this.schedule()
+    }, this.delayMs ?? bot.thinkMs())
   }
 
   /** 안내를 닫았다. 멈춰 있던 흐름을 잇는다. */
@@ -203,100 +187,30 @@ export class Tutorial {
     this.timer = null
   }
 
-  /**
-   * 봇 한 명이 한 번 움직인다. 언제나 센 봇이 먼저다 — 뒤에 오는 봇이 앞의 선언을 보고
-   * 자기 자리를 그 아래로 잡아야 둘의 순서가 어긋나지 않는다.
-   */
-  private act(): boolean {
-    const view = this.game.view()
-    // 결과 공개에서 봇 차례면 연다.
-    if (view.phase === 'revealing') {
-      const next = view.reveal?.order[view.reveal.revealed]
-      return this.bots.some((bot) => bot.id === next) && this.game.revealCard(next!).ok
-    }
-    if (view.phase !== 'picking') return false
-
-    const ordered = [...this.bots].sort((a, b) => this.strength(b, view) - this.strength(a, view))
-
-    for (const bot of ordered) {
-      const seat = view.players.find((player) => player.id === bot.id)
-      if (!seat || seat.currentToken !== null) continue
-      const token = this.chooseToken(view, bot, ordered)
-      if (token !== null && this.game.takeToken(bot.id, token).ok) return true
-    }
-
-    // 모두 자리를 잡았으면 확정한다. 사람이 아직이면 사람을 기다리는 모양이 된다.
-    if (view.canConfirm) {
-      for (const bot of ordered) {
-        const seat = view.players.find((player) => player.id === bot.id)
-        if (seat && !seat.ready && this.game.setReady(bot.id, true).ok) return true
+  /** 봇 한 명이 한 번 움직인다. 차례를 돌려 가며 먼저 할 일이 있는 봇이 둔다. */
+  private act(): 'moved' | 'wait' | 'idle' {
+    const view: GameView = this.game.view()
+    let waiting = false
+    for (let i = 0; i < this.bots.length; i += 1) {
+      const bot = this.bots[(this.turn + i) % this.bots.length]
+      const action = bot.decide(view, this.game.handOf(bot.id) ?? [])
+      if (!action) continue
+      if (action.kind === 'wait') {
+        waiting = true
+        continue
+      }
+      if (this.apply(bot.id, action)) {
+        this.turn += i + 1
+        return 'moved'
       }
     }
+    return waiting ? 'wait' : 'idle'
+  }
+
+  private apply(id: string, action: BotAction): boolean {
+    if (action.kind === 'take') return this.game.takeToken(id, action.token).ok
+    if (action.kind === 'ready') return this.game.setReady(id, true).ok
+    if (action.kind === 'reveal') return this.game.revealCard(id).ok
     return false
-  }
-
-  /** 지금 이 봇의 손이 얼마나 센가. 봇끼리의 순서를 정하는 데만 쓴다. */
-  private strength(bot: Bot, view: GameView): number {
-    if (view.community.length === 0) {
-      const ranks = bot.hole.map((card) => RANK_ORDER.indexOf(card[0]))
-      const pair = bot.hole.length === 2 && bot.hole[0][0] === bot.hole[1][0]
-      return Math.max(0, ...ranks) + (pair ? 20 : 0)
-    }
-    const value = evaluateHoleAndCommunity(bot.hole, view.community)
-    return value.score.reduce((acc, part, index) => acc + part / Math.pow(64, index), 0)
-  }
-
-  /**
-   * 어느 번호를 집을 것인가.
-   *
-   * 「전체 확률 중 내 손이 어디쯤인가」를 표본으로 어림한다 — 남은 카드에서 상대 손을
-   * 여러 번 뽑아 몇 번 이기는지 센다. 그 백분위를 번호로 옮기고, 가운데에 남아 있는 것
-   * 중 가장 가까운 것을 집는다. 남이 쥔 것은 건드리지 않는다.
-   */
-  private chooseToken(view: GameView, bot: Bot, ordered: Bot[]): number | null {
-    const free = view.centerTokens
-    if (free.length === 0) return null
-
-    const count = view.players.length
-    const target = Math.min(count, Math.max(1, Math.ceil(this.percentile(bot, view) * count)))
-
-    // 나보다 센 봇이 이미 자리를 잡았다면 그 아래로만 고른다. 둘의 순서는 틀리지 않는다.
-    const stronger = ordered.slice(0, ordered.indexOf(bot))
-    const ceiling = stronger
-      .map((other) => view.players.find((player) => player.id === other.id)?.currentToken)
-      .filter((token): token is number => typeof token === 'number')
-      .reduce((low, token) => Math.min(low, token), Number.POSITIVE_INFINITY)
-
-    const allowed = free.filter((token) => token < ceiling)
-    const candidates = allowed.length > 0 ? allowed : free
-    return candidates.reduce((best, token) =>
-      Math.abs(token - target) < Math.abs(best - target) ? token : best,
-    )
-  }
-
-  /** 내 손이 무작위 상대를 이길 확률. 0에 가까울수록 약하다. */
-  private percentile(bot: Bot, view: GameView): number {
-    const community = view.community
-    if (community.length === 0) {
-      // 공용 카드가 깔리기 전에는 두 장의 끗수만으로 어림한다.
-      const ranks = bot.hole.map((card) => RANK_ORDER.indexOf(card[0]))
-      const pair = bot.hole.length === 2 && bot.hole[0][0] === bot.hole[1][0]
-      const high = Math.max(0, ...ranks) / 12
-      return Math.min(0.95, pair ? 0.6 + high * 0.35 : high * 0.7)
-    }
-
-    const known = new Set<Card>([...community, ...this.bots.flatMap((other) => other.hole)])
-    const unknown = shuffle(freshDeck().filter((card) => !known.has(card)))
-    const mine = evaluateHoleAndCommunity(bot.hole, community)
-
-    let wins = 0
-    let played = 0
-    for (let i = 0; i + 1 < unknown.length && played < SAMPLES; i += 2) {
-      const theirs = evaluateHoleAndCommunity([unknown[i], unknown[i + 1]], community)
-      const diff = compareHands(mine, theirs)
-      wins += diff > 0 ? 1 : diff === 0 ? 0.5 : 0
-      played += 1
-    }
-    return played === 0 ? 0.5 : wins / played
   }
 }

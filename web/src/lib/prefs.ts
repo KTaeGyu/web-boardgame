@@ -4,20 +4,26 @@
  */
 
 import { useEffect, useState } from 'react'
+import { BOT_LEVELS, type BotLevel } from '@the-gang/shared'
 
 export interface Prefs {
   /** 결과 공개에서 내 차례가 오면 저절로 연다. */
   autoReveal: boolean
+  /** 혼자 해보기의 봇 난이도. */
+  botLevel: BotLevel
 }
 
-const DEFAULTS: Prefs = { autoReveal: false }
+const DEFAULTS: Prefs = { autoReveal: false, botLevel: 'normal' }
 const KEY = 'the-gang:prefs'
 const EVENT = 'the-gang:prefs'
 
 function load(): Prefs {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>
-    return { autoReveal: raw.autoReveal === true }
+    return {
+      autoReveal: raw.autoReveal === true,
+      botLevel: BOT_LEVELS.includes(raw.botLevel as BotLevel) ? (raw.botLevel as BotLevel) : DEFAULTS.botLevel,
+    }
   } catch {
     return { ...DEFAULTS }
   }

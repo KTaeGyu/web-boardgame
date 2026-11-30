@@ -8,10 +8,12 @@
  * 규칙은 서버가 쓰는 것과 같은 한 벌이다(`localGame.ts`).
  */
 
+import type { BotLevel } from '@the-gang/shared'
+
 import { LOCAL_CODE, startLocal } from './localGame.ts'
 
 /** 판이 열린 자리. 주소는 사람들과 하는 판과 같은 모양이라 화면이 갈라지지 않는다. */
-export function startTutorial(nickname: string): string {
-  startLocal(nickname)
+export function startTutorial(nickname: string, level: BotLevel): string {
+  startLocal(nickname, level)
   return LOCAL_CODE
 }

@@ -358,6 +358,36 @@ select {
   font-size: 13px;
 }
 
+.bot-level {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.bot-level__pick {
+  flex: 1;
+  padding: 6px 0;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.18));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-dim);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bot-level__pick--on {
+  border-color: var(--gold, #d4a93c);
+  color: var(--ink, #f4f1e8);
+  font-weight: 700;
+}
+
+.bot-level__hint {
+  margin: 6px 0 0;
+  color: var(--ink-dim);
+  font-size: 12px;
+  text-align: center;
+}
+
 /* ── 표제 ─────────────────────────────── */
 .brand {
   text-align: center;

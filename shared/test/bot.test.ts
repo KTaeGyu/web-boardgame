@@ -1,0 +1,135 @@
+/** 봇의 머리 — 자리 하나의 정보만으로 판단한다. */
+
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+
+import type { Card, GameView } from '@the-gang/shared'
+import { BotBrain } from '../src/bot.ts'
+import { Game } from '../src/engine.ts'
+import { mulberry32, playOne, rate } from './botPlay.ts'
+
+function freshView(): GameView {
+  const game = new Game(
+    'BOT',
+    ['b1', 'b2', 'b3'].map((id) => ({ id, nickname: id, connected: true })),
+    { mode: 'basic', rng: mulberry32(7), lockMs: 0, autoConfirmMs: 0 },
+  )
+  return game.view()
+}
+
+/** 2라운드 화면을 지어낸다. 지난 라운드에 b2·b3 가 쥐었던 번호만 다르다. */
+function flopView(signals: [number, number]): GameView {
+  const view = freshView()
+  return {
+    ...view,
+    round: 2,
+    community: ['2c', '7d', 'Ks'] as Card[],
+    players: view.players.map((player) =>
+      player.id === 'b1' ? player : { ...player, history: [player.id === 'b2' ? signals[0] : signals[1]] },
+    ),
+  }
+}
+
+const decideOnce = (view: GameView, hole: string[], seed = 1) =>
+  new BotBrain('b1', 'hard', mulberry32(seed)).decide(view, hole as Card[])
+
+describe('봇 — 내 자리 어림', () => {
+  it('센 손은 높은 번호를, 약한 손은 낮은 번호를 노린다', () => {
+    assert.deepEqual(decideOnce(freshView(), ['As', 'Ah']), { kind: 'take', token: 3 })
+    assert.deepEqual(decideOnce(freshView(), ['7c', '2d']), { kind: 'take', token: 1 })
+  })
+
+  it('남이 쥐었던 번호를 읽는다 — 둘 다 셌으면 내려가고, 둘 다 약했으면 올라간다', () => {
+    // 7 원 페어(키커 6). 혼자서는 가운데쯤이다.
+    const hole = ['7h', '6s']
+    for (const seed of [1, 2, 3]) {
+      const underdog = decideOnce(flopView([3, 2]), hole, seed)
+      const leader = decideOnce(flopView([2, 1]), hole, seed)
+      assert.equal(underdog?.kind, 'take')
+      assert.equal(leader?.kind, 'take')
+      const low = underdog?.kind === 'take' ? underdog.token : 0
+      const high = leader?.kind === 'take' ? leader.token : 0
+      assert.ok(low < high, `둘 다 셌을 때 ${low} · 약했을 때 ${high}`)
+    }
+  })
+})
+
+describe('봇 — 정보 경계', () => {
+  it('남의 손패가 화면에 실려 있어도 판단이 같다 — 보지 않는다', () => {
+    const view = flopView([2, 1])
+    const leaked: GameView = {
+      ...view,
+      players: view.players.map((player) => (player.id === 'b1' ? player : { ...player, hole: ['As', 'Ad'] as Card[] })),
+    }
+    for (const seed of [1, 2, 3]) {
+      assert.deepEqual(decideOnce(view, ['Qh', 'Jh'], seed), decideOnce(leaked, ['Qh', 'Jh'], seed))
+    }
+  })
+
+  it('확정한 사람의 토큰은 뺏지 않는다', () => {
+    const view = freshView()
+    const crafted: GameView = {
+      ...view,
+      centerTokens: [1, 2],
+      players: view.players.map((player) => (player.id === 'b2' ? { ...player, currentToken: 3, ready: true } : player)),
+    }
+    const action = decideOnce(crafted, ['As', 'Ah'])
+    assert.equal(action?.kind, 'take')
+    assert.notEqual(action?.kind === 'take' && action.token, 3)
+  })
+})
+
+describe('봇 — 사람 버릇 배우기', () => {
+  /** 판이 끝난 화면. b2 가 센 패(A 트리플)를 쥐고도 늘 1번을 쥐었다. */
+  function shyShowdown(heist: number): GameView {
+    const view = freshView()
+    return {
+      ...view,
+      heist,
+      phase: 'showdown',
+      community: ['Ac', '7d', 'Ks', '4h', '9c'] as Card[],
+      players: view.players.map((player) =>
+        player.id === 'b2' ? { ...player, hole: ['As', 'Ad'] as Card[], history: [1, 1, 1, 1] } : player,
+      ),
+    }
+  }
+
+  const oddsOf = (brain: BotBrain, view: GameView, hole: string[]) =>
+    (brain as unknown as { weakerOdds: (v: GameView, h: Card[]) => Map<string, number> }).weakerOdds(view, hole as Card[])
+
+  it('늘 낮게 쥐던 사람의 낮은 번호를 다음 판부터 세게 읽는다', () => {
+    const fresh = new BotBrain('b1', 'hard', mulberry32(4))
+    const learned = new BotBrain('b1', 'hard', mulberry32(4))
+    for (const heist of [1, 2, 3]) {
+      assert.deepEqual(learned.decide(shyShowdown(heist), ['2c', '3d']), { kind: 'continue' })
+    }
+    const next = { ...flopView([1, 2]), heist: 4 }
+    const hole = ['7h', '6s']
+    fresh.decide(next, hole as Card[])
+    learned.decide(next, hole as Card[])
+    const before = oddsOf(fresh, next, hole).get('b2')!
+    const after = oddsOf(learned, next, hole).get('b2')!
+    assert.ok(after < before - 0.1, `b2 가 나보다 약할 확률 ${before.toFixed(2)} → ${after.toFixed(2)}`)
+  })
+})
+
+describe('봇끼리 한 판', () => {
+  it('어느 난이도로도 판이 멈추지 않고 끝난다', () => {
+    for (const level of ['easy', 'normal', 'hard'] as const) {
+      for (const count of [2, 3, 4, 6]) {
+        for (const seed of [1, 2]) playOne(count, level, seed)
+      }
+    }
+  })
+
+  it('난이도가 갈린다 — 어려움이 쉬움보다 자주 연다', () => {
+    const easy = rate(3, 'easy', 60, 500).success
+    const hard = rate(3, 'hard', 60, 500).success
+    assert.ok(hard > easy + 0.1, `쉬움 ${easy} · 어려움 ${hard}`)
+  })
+
+  it('한 번 판단은 6인 어려움에서도 짧다', () => {
+    const { slowest } = rate(6, 'hard', 5, 900)
+    assert.ok(slowest < 200, `${slowest.toFixed(1)}ms`)
+  })
+})

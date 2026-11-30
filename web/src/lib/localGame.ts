@@ -16,7 +16,7 @@
 
 import { Game } from '@the-gang/shared/engine'
 import { Tutorial } from '@the-gang/shared/tutorial'
-import { TOKEN_LOCK_MS, type Card, type Result } from '@the-gang/shared'
+import { TOKEN_LOCK_MS, type BotLevel, type Card, type Result } from '@the-gang/shared'
 
 import { getPlayerId } from './identity.ts'
 
@@ -135,7 +135,7 @@ function deliver(notes: { toId: string; heist: number; specialist: number; title
 }
 
 /** 연습판을 연다. 도전자·해결사 없는 기본 진행 — 처음 배우는 자리에 예외 규칙을 얹지 않는다. */
-export function startLocal(nickname: string): void {
+export function startLocal(nickname: string, level: BotLevel = 'normal'): void {
   stopLocal()
   const humanId = getPlayerId()
   const seats = [
@@ -159,7 +159,7 @@ export function startLocal(nickname: string): void {
   const tutorial = new Tutorial(game, humanId, ['bot1', 'bot2'], {
     onMoved: () => sendGame(),
     onTip: (tip) => emit('tutorial:tip', tip),
-  })
+  }, { level })
   live = { game, tutorial, humanId, unlock: null, reveal: null }
 }
 
