@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./engine": "./src/engine.ts",
     "./extraDealer": "./src/extraDealer.ts",
+    "./botSeat": "./src/botSeat.ts",
     "./tutorial": "./src/tutorial.ts"
   },
   "scripts": {

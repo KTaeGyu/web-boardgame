@@ -135,10 +135,87 @@ describe('봇 — 사람 버릇 배우기', () => {
   })
 })
 
+describe('봇 — 규칙 변형', () => {
+  it('퇴장 칩은 모두가 토큰을 쥐었는데 남아 있으면 집는다 — 판이 멈추지 않게', () => {
+    const view = freshView()
+    const crafted: GameView = {
+      ...view,
+      round: 4,
+      community: ['2c', '7d', 'Ks', '4h', '9c'] as Card[],
+      centerTokens: [],
+      exitChips: [{ id: 1, holder: null, locked: false }],
+      canConfirm: false,
+      players: view.players.map((player, index) => ({ ...player, currentToken: index + 1, history: [index + 1, index + 1, index + 1] })),
+    }
+    const brain = new BotBrain('b1', 'easy', mulberry32(1))
+    let action = brain.decide(crafted, ['2d', '3h'] as Card[])
+    for (let i = 0; i < 5 && action?.kind !== 'exit'; i += 1) action = brain.decide(crafted, ['2d', '3h'] as Card[])
+    assert.deepEqual(action, { kind: 'exit', id: 1 })
+  })
+
+  it('「통신두절」인 사람에게는 지난 라운드 번호에 가까운 토큰을 쥐여 준다', () => {
+    const view = freshView()
+    const crafted: GameView = {
+      ...view,
+      round: 4,
+      community: ['2c', '7d', 'Ks', '4h', '9c'] as Card[],
+      silencedId: 'b3',
+      centerTokens: [1, 3],
+      players: view.players.map((player) =>
+        player.id === 'b3' ? { ...player, history: [3, 3, 3] } : player.id === 'b2' ? { ...player, currentToken: 2 } : player,
+      ),
+    }
+    assert.deepEqual(decideOnce(crafted, ['7h', '6s']), { kind: 'assign', token: 3 })
+  })
+
+  it('변화 투표는 가장 낮은 공용 카드에 — 봇끼리 같은 잣대라 한 장으로 모인다', () => {
+    const view = freshView()
+    const crafted: GameView = {
+      ...view,
+      round: 2,
+      community: ['Kc', '7d', '3s', '9h', 'Ac'] as Card[],
+      changeVote: { open: true, voted: [], replaced: [] },
+    }
+    assert.deepEqual(decideOnce(crafted, ['7h', '6s']), { kind: 'voteChange', index: 2 })
+  })
+
+  it('스캔은 남이 낸 표로 모은다 — 다 같아야 정해진다', () => {
+    const view = freshView()
+    const crafted: GameView = {
+      ...view,
+      phase: 'scanning',
+      community: ['2c', '7d', 'Ks', '4h', '9c'] as Card[],
+      scan: { targetId: 'b3', questions: [{ kind: 'rank', votes: [{ playerId: 'b2', value: 11 }], decided: null, correct: null }] },
+    }
+    assert.deepEqual(decideOnce(crafted, ['7h', '6s']), { kind: 'scan', question: 'rank', value: 11 })
+    const target = new BotBrain('b3', 'hard', mulberry32(1))
+    assert.equal(target.decide(crafted, ['As', 'Ad'] as Card[]), null, '지목된 사람은 답하지 않는다')
+  })
+
+  it('도전자·해결사·딜러·조커·퇴장 칩이 걸린 판도 멈추지 않는다', () => {
+    const tableReveal = true
+    for (let challenge = 1; challenge <= 17; challenge += 1) {
+      playOne(3, 'normal', challenge, { mode: 'custom', pickedChallenges: [challenge as 1], tableReveal })
+    }
+    // 「통신두절」 + 퇴장 칩 — 4라운드에 대신 집어 주고 칩도 내야 한다.
+    playOne(8, 'normal', 1, { mode: 'custom', pickedChallenges: [15], tableReveal })
+    // 조율가(6)·사기꾼(9)은 다 같이 한 번씩 움직여야 넘어간다.
+    for (const specialist of [6, 9] as const) {
+      playOne(4, 'normal', specialist, { mode: 'custom', specialistRounds: [specialist, null, null, null, null], tableReveal })
+    }
+    for (const dealerMode of [1, 2, 3] as const) playOne(4, 'normal', dealerMode, { dealerMode, tableReveal })
+    for (const seed of [1, 2, 3, 4]) playOne(5, 'normal', seed, { jokers: true, tableReveal })
+    for (const variant of ['vote', 'stud', 'banana', 'spots'] as const) playOne(4, 'normal', 1, { variant, tableReveal })
+    // 스캔 둘(망막·지문)을 한꺼번에.
+    playOne(4, 'normal', 1, { mode: 'custom', pickedChallenges: [4, 9], tableReveal })
+  })
+})
+
 describe('봇끼리 한 판', () => {
   it('어느 난이도로도 판이 멈추지 않고 끝난다', () => {
     for (const level of ['easy', 'normal', 'hard'] as const) {
-      for (const count of [2, 3, 4, 6]) {
+      for (const count of [2, 3, 4, 6, 7, 10]) {
+        // 7인부터 퇴장 칩이 나온다.
         for (const seed of [1, 2]) playOne(count, level, seed)
       }
     }

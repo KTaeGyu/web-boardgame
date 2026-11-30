@@ -13,7 +13,8 @@
 
 import type { BotLevel, GameView } from '@the-gang/shared'
 
-import { BotBrain, type BotAction } from './bot.ts'
+import { BotBrain } from './bot.ts'
+import { applyBotAction, askBot } from './botSeat.ts'
 import type { Game } from './engine.ts'
 
 export interface TutorialTip {
@@ -200,28 +201,21 @@ export class Tutorial {
 
   /** 봇 한 명이 한 번 움직인다. 차례를 돌려 가며 먼저 할 일이 있는 봇이 둔다. */
   private act(): 'moved' | 'wait' | 'idle' {
-    const view: GameView = this.game.view()
     let waiting = false
     for (let i = 0; i < this.bots.length; i += 1) {
       const bot = this.bots[(this.turn + i) % this.bots.length]
-      const action = bot.decide(view, this.game.handOf(bot.id) ?? [])
-      if (!action) continue
+      const action = askBot(this.game, bot)
+      // 연습은 한 판으로 끝난다 — 다음 판으로 넘기지 않는다.
+      if (!action || action.kind === 'continue') continue
       if (action.kind === 'wait') {
         waiting = true
         continue
       }
-      if (this.apply(bot.id, action)) {
+      if (applyBotAction(this.game, bot.id, action).ok) {
         this.turn += i + 1
         return 'moved'
       }
     }
     return waiting ? 'wait' : 'idle'
-  }
-
-  private apply(id: string, action: BotAction): boolean {
-    if (action.kind === 'take') return this.game.takeToken(id, action.token).ok
-    if (action.kind === 'ready') return this.game.setReady(id, true).ok
-    if (action.kind === 'reveal') return this.game.revealCard(id).ok
-    return false
   }
 }

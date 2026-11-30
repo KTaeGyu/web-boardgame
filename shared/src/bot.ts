@@ -20,6 +20,7 @@
 import {
   VARIANTS,
   freshDeck,
+  isJoker,
   rankValueOf,
   type BotLevel,
   type Card,
@@ -64,6 +65,26 @@ export type BotAction =
   | { kind: 'continue' }
   /** 망설인다. 잠시 뒤에 다시 생각해야 한다. */
   | { kind: 'wait' }
+  /** 퇴장 칩(4라운드). */
+  | { kind: 'exit'; id: number }
+  /** 「통신두절」에 걸린 사람의 토큰을 대신 집어 준다. */
+  | { kind: 'assign'; token: number }
+  | { kind: 'voteChange'; index: number }
+  | { kind: 'dealer'; indices: number[] }
+  | { kind: 'joker'; index: number }
+  /** 「조율가」 넘길 카드 · 「사기꾼」 외웠다. */
+  | { kind: 'setup'; cardIndex?: number }
+  | { kind: 'discard'; cardIndex: number }
+  | { kind: 'scan'; question: 'rank' | 'category'; value: number }
+
+/** 그 자리에만 따로 가는 것(`game:dealerPick`·`game:jokerPick` 과 같은 것). */
+export interface BotSecrets {
+  dealerPick?: { cards: Card[]; need: number } | null
+  jokerPick?: Card[] | null
+}
+
+/** 내 자리가 이만큼 흔들리면(순위 분산 + 어긋남) 퇴장 칩을 먼저 집는다. */
+const EXIT_DOUBT = 0.6
 
 /** 기준 손 묶음의 크기. 백분위를 잴 자리다. */
 const POOL = 160
@@ -103,6 +124,8 @@ export class BotBrain {
   /** 지난번에 쥐고 있던 번호. 사라졌으면 누가 가져갔는지 본다. */
   private held: number | null = null
   private hesitations = 0
+  /** 퇴장 칩을 남에게 미룬 번 수. 다 미루면 판이 멈추니 끝내는 집는다. */
+  private exitWaits = 0
   /** 사람마다의 버릇. 판이 끝나 패가 열릴 때마다 쌓이고, 판이 바뀌어도 남는다. */
   private habits = new Map<string, Habit>()
   private learnedKey = ''
@@ -166,7 +189,7 @@ export class BotBrain {
   }
 
   /** 지금 할 일 하나. 할 것이 없으면 null. */
-  decide(view: GameView, hole: readonly Card[]): BotAction | null {
+  decide(view: GameView, hole: readonly Card[], secrets: BotSecrets = {}): BotAction | null {
     const me = view.players.find((player) => player.id === this.id)
     if (!me) return null
 
@@ -177,13 +200,29 @@ export class BotBrain {
       this.learn(view)
       return view.continued.includes(this.id) ? null : { kind: 'continue' }
     }
-    if (view.phase !== 'picking' || hole.length === 0) return null
-    // 다른 단계(조커 바꾸기·변화 투표·딜러 고르기)가 열려 있으면 토큰을 못 만진다.
-    if (view.jokerPicking.length > 0 || view.changeVote?.open || view.dealer?.picking) return null
+    if (view.phase === 'setup') return this.setupMove(view, hole)
+    if (view.phase === 'scanning') return this.scanMove(view, hole)
+    if (view.phase !== 'picking') return null
+
+    // 토큰보다 먼저 끝내야 하는 단계들. 열려 있는 동안은 토큰을 못 만진다.
+    if (secrets.jokerPick?.length) return { kind: 'joker', index: this.jokerChoice(view, hole, secrets.jokerPick) }
+    if (view.jokerPicking.length > 0) return null
+    if (view.dealer?.picking) {
+      return view.dealer.id === this.id && secrets.dealerPick ? this.dealerMove(view, hole, secrets.dealerPick) : null
+    }
+    if (view.changeVote?.open) {
+      return view.changeVote.voted.includes(this.id) ? null : { kind: 'voteChange', index: this.changeChoice(view) }
+    }
+    if (hole.length === 0) return null
+    if (view.discardingId === this.id) return { kind: 'discard', cardIndex: this.discardChoice(view, hole) }
     if (view.silencedId === this.id) return null
 
     this.remember(view, hole)
     const belief = this.weakerOdds(view, hole)
+
+    const silenced = view.players.find((player) => player.id === view.silencedId && player.id !== this.id)
+    if (silenced && silenced.currentToken === null) return this.assignMove(view, silenced)
+
     const choice = this.choose(view, belief)
 
     if (choice !== null && choice !== me.currentToken) {
@@ -193,6 +232,9 @@ export class BotBrain {
       return { kind: 'take', token: choice }
     }
     if (me.currentToken === null) return view.lockedTokens.length > 0 ? { kind: 'wait' } : null
+
+    const exit = this.exitMove(view, belief)
+    if (exit) return exit
     if (me.ready || !view.canConfirm) return null
 
     // 어긋남이 남았으면 잠깐 더 본다 — 누가 비켜 줄 수도 있다. 오래는 아니다.
@@ -247,6 +289,7 @@ export class BotBrain {
       this.roundKey = roundKey
       this.steals = 0
       this.hesitations = 0
+      this.exitWaits = 0
       this.lostTo.clear()
       this.held = null
     }
@@ -302,17 +345,24 @@ export class BotBrain {
    * 그 퍼짐에 내가 신호를 흐리게 읽는 만큼을 더해 정규분포로 본다. 지금 쥐고 있는
    * 토큰은 아직 바뀔 수 있으니 더 흐리게 읽는다.
    */
-  private weights(view: GameView, player: GameView['players'][number], at: number, particles: Particle[]): number[] {
+  private weights(
+    view: GameView,
+    player: GameView['players'][number],
+    at: number,
+    particles: Particle[],
+    /** 라운드가 다 끝난 뒤(스캔) — 네 라운드 이력을 다 읽는다. */
+    final = false,
+  ): number[] {
     const n = view.players.length
     const rules = VARIANTS[view.variant]
     const signals: { round: number; token: number; blur: number }[] = []
-    // 변화 투표는 지난 라운드의 공용이 지금과 달라 그때의 손을 다시 잴 수 없다.
-    if (!rules.changeVote) {
-      player.history.forEach((token, index) => {
-        if (token !== null && index + 1 < view.round) signals.push({ round: index + 1, token, blur: this.profile.readBlur })
-      })
-    }
-    if (player.currentToken !== null) {
+    player.history.forEach((token, index) => {
+      const round = index + 1
+      // 변화 투표는 지난 라운드의 공용이 지금과 달라 그때의 손을 다시 잴 수 없다.
+      if (token === null || (rules.changeVote && round < 4)) return
+      if (final ? round <= 4 : round < view.round) signals.push({ round, token, blur: this.profile.readBlur })
+    })
+    if (!final && player.currentToken !== null) {
       signals.push({ round: view.round, token: player.currentToken, blur: this.profile.readBlur * 1.6 })
     }
     if (signals.length === 0) return particles.map(() => 1)
@@ -386,13 +436,17 @@ export class BotBrain {
 
     const locked = new Set(view.lockedTokens)
     const stuck = new Set(view.stuckTokens)
-    const options: number[] = []
-    for (const token of view.centerTokens) if (!locked.has(token)) options.push(token)
+    // 퇴장 칩을 쥔 사람은 결과 공개에서 빠진다 — 그 사람의 번호는 순서에 안 든다.
+    const out = new Set(view.round === 4 ? view.exitChips.flatMap((chip) => (chip.holder ? [chip.holder] : [])) : [])
+    const free = view.centerTokens.filter((token) => !locked.has(token))
+    if (out.has(this.id)) return me.currentToken ?? free[0] ?? null
+    const options: number[] = [...free]
     if (me.currentToken !== null) options.push(me.currentToken)
     if (this.steals < this.profile.maxSteals) {
       for (const player of view.players) {
         const token = player.currentToken
-        if (player.id === this.id || token === null || player.ready) continue
+        // 「통신두절」인 사람 것을 뺏으면 그 사람은 스스로 다시 못 집는다.
+        if (player.id === this.id || token === null || player.ready || player.id === view.silencedId) continue
         if (locked.has(token) || stuck.has(token)) continue
         options.push(token)
       }
@@ -408,7 +462,7 @@ export class BotBrain {
       const holder = this.holderOf(view, token)
       let violation = 0
       for (const player of view.players) {
-        if (player.id === this.id || player.id === holder?.id || player.currentToken === null) continue
+        if (player.id === this.id || player.id === holder?.id || player.currentToken === null || out.has(player.id)) continue
         const p = odds.get(player.id) ?? 0.5
         violation += player.currentToken < token ? 1 - p : p
       }
@@ -422,6 +476,179 @@ export class BotBrain {
       }
     }
     this.doubt = bestDoubt
+    return best
+  }
+
+  /**
+   * 퇴장 칩. 쥔 사람은 결과 공개에서 빠지므로, **자리가 가장 흔들리는 사람**이 쥐는 것이 낫다.
+   * 내 순위가 애매하면(남마다 「나보다 약할 확률」이 반반에 가까우면) 먼저 집는다.
+   * 아니면 남에게 미루다가, 모두가 토큰을 쥐었는데도 칩이 남아 있으면 집는다 — 안 그러면 판이 멈춘다.
+   */
+  private exitMove(view: GameView, odds: Map<string, number>): BotAction | null {
+    if (view.round !== 4 || view.exitChips.length === 0) return null
+    if (view.exitChips.some((chip) => chip.holder === this.id)) return null
+    const free = view.exitChips.find((chip) => chip.holder === null && !chip.locked)
+    if (!free) return null
+    const spread = [...odds.values()].reduce((sum, p) => sum + p * (1 - p), 0) + this.doubt
+    if (spread >= EXIT_DOUBT) return { kind: 'exit', id: free.id }
+    if (!view.players.every((player) => player.currentToken !== null)) return null
+    if (this.exitWaits <= this.profile.patience) {
+      this.exitWaits += 1
+      return { kind: 'wait' }
+    }
+    return { kind: 'exit', id: free.id }
+  }
+
+  /** 「통신두절」 — 그 사람이 지난 라운드에 쥔 번호에 가장 가까운 것을 쥐여 준다. */
+  private assignMove(view: GameView, silenced: GameView['players'][number]): BotAction {
+    const locked = new Set(view.lockedTokens)
+    const free = view.centerTokens.filter((token) => !locked.has(token))
+    if (free.length === 0) return { kind: 'wait' }
+    const last = [...silenced.history].reverse().find((token) => token !== null) ?? view.players.length
+    const token = free.reduce((best, one) => (Math.abs(one - last) < Math.abs(best - last) ? one : best))
+    return { kind: 'assign', token }
+  }
+
+  /** 「조율가」는 가장 낮은 카드를 넘기고, 「사기꾼」은 외웠다고만 한다. */
+  private setupMove(view: GameView, hole: readonly Card[]): BotAction | null {
+    const setup = view.setup
+    if (!setup || setup.done.includes(this.id) || hole.length === 0) return null
+    if (setup.kind === 'memorize') return { kind: 'setup' }
+    let low = 0
+    hole.forEach((card, index) => {
+      if (rankValueOf(card) < rankValueOf(hole[low])) low = index
+    })
+    return { kind: 'setup', cardIndex: low }
+  }
+
+  /**
+   * 바꿀 공용 카드 — 가장 낮은 카드(같으면 앞자리). 표는 다 낼 때까지 서로 안 보이니,
+   * 모두가 같은 잣대로 고르면 한 장으로 모인다.
+   */
+  private changeChoice(view: GameView): number {
+    let low = 0
+    view.community.forEach((card, index) => {
+      if (rankValueOf(card) < rankValueOf(view.community[low])) low = index
+    })
+    return low
+  }
+
+  /** 조커 대신 뽑은 두 장 중 내 손이 더 세지는 쪽. 둘 다 조커면 앞의 것(다시 뽑는다). */
+  private jokerChoice(view: GameView, hole: readonly Card[], cards: readonly Card[]): number {
+    const rules = VARIANTS[view.variant]
+    const at = view.players.findIndex((player) => player.id === this.id)
+    const community = rules.communityFor(view.community, at, view.players.length)
+    let best = 0
+    let bestValue = Number.NEGATIVE_INFINITY
+    cards.forEach((card, index) => {
+      if (isJoker(card)) return
+      const value = strengthOf(rules, [...hole, card], community)
+      if (value > bestValue) {
+        best = index
+        bestValue = value
+      }
+    })
+    return best
+  }
+
+  /**
+   * 딜러가 공용으로 낼 카드. 변형 1 은 내 손에서 내므로 남는 손이 가장 센 묶음을,
+   * 2·3 은 뽑아 둔 것 중 아무거나 하나를 빼고 낸다.
+   */
+  private dealerMove(view: GameView, hole: readonly Card[], pick: { cards: Card[]; need: number }): BotAction {
+    const all = pick.cards.map((_, index) => index)
+    if (view.dealer?.mode !== 1) {
+      const drop = Math.floor(this.rng() * all.length)
+      return { kind: 'dealer', indices: all.filter((index) => index !== drop).slice(0, pick.need) }
+    }
+    const rules = VARIANTS[view.variant]
+    let best = all.slice(0, pick.need)
+    let bestValue = Number.NEGATIVE_INFINITY
+    for (const chosen of combinations(all, pick.need)) {
+      const kept = hole.filter((_, index) => !chosen.includes(index))
+      const value = strengthOf(rules, kept, [...view.community, ...chosen.map((index) => hole[index])])
+      if (value > bestValue) {
+        best = chosen
+        bestValue = value
+      }
+    }
+    return { kind: 'dealer', indices: best }
+  }
+
+  /** 한 장을 더 받았다 — 버려도 손이 가장 덜 약해지는 카드. */
+  private discardChoice(view: GameView, hole: readonly Card[]): number {
+    const rules = VARIANTS[view.variant]
+    const at = view.players.findIndex((player) => player.id === this.id)
+    const community = rules.communityFor(view.community, at, view.players.length)
+    let best = 0
+    let bestValue = Number.NEGATIVE_INFINITY
+    hole.forEach((_, index) => {
+      const value = strengthOf(rules, hole.filter((__, other) => other !== index), community)
+      if (value > bestValue) {
+        best = index
+        bestValue = value
+      }
+    })
+    return best
+  }
+
+  /**
+   * 스캔. 남이 이미 낸 표가 있으면 그중 가장 많은 쪽으로 모은다 — 다 같은 답이어야 정해진다.
+   * 아무도 안 냈으면 지목된 사람이 네 라운드 동안 쥔 번호로 읽은 손에서 가장 그럴듯한 답.
+   */
+  private scanMove(view: GameView, hole: readonly Card[]): BotAction | null {
+    const scan = view.scan
+    if (!scan || scan.targetId === this.id) return null
+    for (const question of scan.questions) {
+      if (question.decided !== null) continue
+      const mine = question.votes.find((vote) => vote.playerId === this.id)?.value
+      const counts = new Map<number, number>()
+      for (const vote of question.votes) {
+        if (vote.playerId !== this.id) counts.set(vote.value, (counts.get(vote.value) ?? 0) + 1)
+      }
+      let want: number
+      if (counts.size > 0) {
+        const top = Math.max(...counts.values())
+        const tops = [...counts.keys()].filter((value) => counts.get(value) === top)
+        want = mine !== undefined && tops.includes(mine) ? mine : tops[0]
+      } else {
+        want = mine ?? this.scanGuess(view, hole, scan.targetId, question.kind)
+      }
+      if (want !== mine) return { kind: 'scan', question: question.kind, value: want }
+    }
+    return null
+  }
+
+  private scanGuess(view: GameView, hole: readonly Card[], targetId: string, kind: 'rank' | 'category'): number {
+    const at = view.players.findIndex((player) => player.id === targetId)
+    const target = view.players[at]
+    const known = new Set<Card>([...hole, ...view.community, ...view.players.flatMap((player) => player.hole ?? [])])
+    let particles = (this.particles.get(targetId) ?? []).filter((particle) => particle.hole.every((card) => !known.has(card)))
+    if (particles.length === 0) {
+      const unknown = freshDeck().filter((card) => !known.has(card))
+      particles = Array.from({ length: this.profile.particles }, () => ({ hole: this.draw(unknown, view.holeCount), strength: [] }))
+    }
+    const weights = this.weights(view, target, at, particles, true)
+    const score = new Map<number, number>()
+    particles.forEach((particle, index) => {
+      const w = weights[index]
+      if (kind === 'category') {
+        const category = Math.floor(this.strengthAt(view, particle, at, 4))
+        score.set(category, (score.get(category) ?? 0) + w)
+      } else {
+        for (const rank of new Set(particle.hole.map(rankValueOf))) {
+          score.set(rank, (score.get(rank) ?? 0) + w)
+        }
+      }
+    })
+    let best = kind === 'rank' ? 14 : 1
+    let bestScore = -1
+    for (const [value, total] of score) {
+      if (total > bestScore) {
+        best = value
+        bestScore = total
+      }
+    }
     return best
   }
 
@@ -465,4 +692,9 @@ function partialStrength(cards: readonly Card[]): number {
   const shape = groups.map(([, count]) => count)
   const category = shape[0] >= 4 ? 7 : shape[0] === 3 ? 3 : shape[0] === 2 && shape[1] === 2 ? 2 : shape[0] === 2 ? 1 : 0
   return groups.reduce((acc, [rank], index) => acc + rank / Math.pow(64, index + 1), category)
+}
+
+function combinations(items: readonly number[], size: number): number[][] {
+  if (size === 0) return [[]]
+  return items.flatMap((item, index) => combinations(items.slice(index + 1), size - 1).map((rest) => [item, ...rest]))
 }

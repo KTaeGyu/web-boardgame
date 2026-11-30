@@ -2,6 +2,7 @@
 
 import type { BotLevel } from '@the-gang/shared'
 import { BotBrain, type BotAction, type BotProfile } from '../src/bot.ts'
+import { applyBotAction, askBot } from '../src/botSeat.ts'
 import { Game, type GameOptions } from '../src/engine.ts'
 
 export function mulberry32(seed: number): () => number {
@@ -38,13 +39,14 @@ export function playOne(count: number, levels: BotLevel | BotProfile | (BotLevel
   let turn = 0
   for (let step = 0; step < 4000; step += 1) {
     const view = game.view()
-    if (view.showdown) return { success: view.showdown.success, slowest, decisions, steals }
+    // 스캔 중에도 먼저 연 사람들의 판정이 실린다. 판이 정말 끝났을 때만.
+    if (view.phase === 'showdown' && view.showdown) return { success: view.showdown.success, slowest, decisions, steals }
     let acted = false
     let waited = false
     for (let i = 0; i < brains.length && !acted; i += 1) {
       const brain = brains[(turn + i) % brains.length]
       const started = performance.now()
-      const action: BotAction | null = brain.decide(view, game.handOf(brain.id) ?? [])
+      const action: BotAction | null = askBot(game, brain)
       slowest = Math.max(slowest, performance.now() - started)
       decisions += 1
       if (!action) continue
@@ -53,13 +55,7 @@ export function playOne(count: number, levels: BotLevel | BotProfile | (BotLevel
         continue
       }
       if (action.kind === 'take' && view.players.some((p) => p.id !== brain.id && p.currentToken === action.token)) steals += 1
-      const ok =
-        action.kind === 'take'
-          ? game.takeToken(brain.id, action.token).ok
-          : action.kind === 'ready'
-            ? game.setReady(brain.id, true).ok
-            : game.revealCard(brain.id).ok
-      if (ok) {
+      if (applyBotAction(game, brain.id, action).ok) {
         acted = true
         turn += i + 1
       }
@@ -69,12 +65,18 @@ export function playOne(count: number, levels: BotLevel | BotProfile | (BotLevel
   throw new Error('너무 오래 걸린다')
 }
 
-export function rate(count: number, level: BotLevel | BotProfile, games: number, seed = 1): { success: number; slowest: number; steals: number } {
+export function rate(
+  count: number,
+  level: BotLevel | BotProfile,
+  games: number,
+  seed = 1,
+  options: GameOptions = {},
+): { success: number; slowest: number; steals: number } {
   let wins = 0
   let slowest = 0
   let steals = 0
   for (let g = 0; g < games; g += 1) {
-    const result = playOne(count, level, seed + g)
+    const result = playOne(count, level, seed + g, options)
     if (result.success) wins += 1
     slowest = Math.max(slowest, result.slowest)
     steals += result.steals
