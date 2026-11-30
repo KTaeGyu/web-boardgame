@@ -15,6 +15,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { logout, useSession } from '../lib/auth.ts'
 import { getNickname, setNickname as saveNickname } from '../lib/identity.ts'
 import { usePrefs } from '../lib/prefs.ts'
+import { Help } from '../components/Help.tsx'
 import { createRoom } from '../lib/rooms.ts'
 import { startTutorial } from '../lib/solo.ts'
 import { useConnected } from '../lib/socket.ts'
@@ -135,6 +136,14 @@ export function HomePage() {
             혼자 해보기 — 봇 2명과 연습
           </button>
           <div className="bot-level" role="radiogroup" aria-label="봇 난이도">
+            <span className="bot-level__label">
+              봇
+              <Help
+                title="봇 난이도"
+                label="봇 난이도 설명"
+                text={BOT_LEVELS.map((level) => `${BOT_LEVEL_LABEL[level]} — ${BOT_LEVEL_HINT[level]}`).join('\n') + '\n\n봇도 사람처럼 남의 카드를 모릅니다. 토큰만 보고 맞춥니다. 판에서 봇 이름 옆 (?) 를 누르면 그 봇이 남의 토큰을 어떻게 읽었는지 보입니다.'}
+              />
+            </span>
             {BOT_LEVELS.map((level) => (
               <button
                 key={level}
@@ -148,7 +157,6 @@ export function HomePage() {
               </button>
             ))}
           </div>
-          <p className="bot-level__hint">{BOT_LEVEL_HINT[prefs.botLevel]}</p>
         </div>
       </div>
     </main>

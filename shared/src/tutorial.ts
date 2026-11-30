@@ -172,6 +172,17 @@ export class Tutorial {
     this.poke()
   }
 
+  /** 봇마다 「남의 토큰을 어떻게 읽었나」. 화면의 (?) 에 뜬다. 자기 패 이야기는 없다. */
+  thoughts(): Record<string, string> {
+    const view = this.game.view()
+    const out: Record<string, string> = {}
+    for (const bot of this.bots) {
+      const text = bot.explain(view)
+      if (text) out[bot.id] = text
+    }
+    return out
+  }
+
   /** 안내가 떠 있어 멈춘 중인가. 그동안은 사람 카드를 대신 열지 않는다. */
   isWaiting(): boolean {
     return this.waiting

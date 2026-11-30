@@ -122,6 +122,49 @@ export class BotBrain {
     return Math.round(low + (high - low) * lean)
   }
 
+  /**
+   * 플레이어에게 보일 「이 봇이 남의 토큰을 어떻게 읽었나」. 판단한 적이 없으면 null.
+   *
+   * **자기 패는 말하지 않는다** — 카드 이야기는 금지다. 남이 쥔 번호로 그 사람의 패를
+   * 어떻게 보는지만 말한다. 그 읽는 법을 배우는 것이 연습의 목적이다.
+   */
+  explain(view: GameView): string | null {
+    if (view.phase !== 'picking' || this.particles.size === 0) return null
+    const label = (token: number) => `${view.tokenValues?.[token - 1] ?? token}번`
+    const lines: string[] = []
+    view.players.forEach((player, at) => {
+      if (player.id === this.id) return
+      const particles = this.particles.get(player.id) ?? []
+      const seen = [
+        ...player.history.flatMap((token, index) =>
+          token !== null && index + 1 < view.round ? [`${index + 1}라운드 ${label(token)}`] : [],
+        ),
+        ...(player.currentToken !== null ? [`지금 ${label(player.currentToken)}`] : []),
+      ]
+      if (seen.length === 0 || particles.length === 0) {
+        lines.push(`· ${player.displayName}: 아직 쥔 번호가 없어 모르겠어요`)
+        return
+      }
+      const weights = this.weights(view, player, at, particles)
+      let total = 0
+      let sum = 0
+      particles.forEach((particle, index) => {
+        const q = this.percentile(view, at, view.round, this.strengthAt(view, particle, at, view.round))
+        total += weights[index]
+        sum += weights[index] * q
+      })
+      const mean = total > 0 ? sum / total : 0.5
+      const read = mean >= 0.62 ? '센 패로 보여요' : mean <= 0.38 ? '약한 패로 보여요' : '중간쯤으로 보여요'
+      const habit = this.habits.get(player.id)
+      const lean = habit && habit.count >= 4 ? this.habitOf(player.id) : 0
+      const note =
+        lean < -0.08 ? ' (늘 낮게 쥐는 편이라 조금 높게 읽어요)' : lean > 0.08 ? ' (늘 높게 쥐는 편이라 조금 낮게 읽어요)' : ''
+      lines.push(`· ${player.displayName}: ${seen.join(' · ')} → ${read}${note}`)
+    })
+    if (this.hesitations > 0 && this.doubt > 0.6) lines.push('순서가 어긋나 보여서 확정을 잠깐 미루고 있어요.')
+    return lines.join('\n')
+  }
+
   /** 지금 할 일 하나. 할 것이 없으면 null. */
   decide(view: GameView, hole: readonly Card[]): BotAction | null {
     const me = view.players.find((player) => player.id === this.id)

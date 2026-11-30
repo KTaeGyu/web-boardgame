@@ -79,6 +79,28 @@ describe('봇 — 정보 경계', () => {
   })
 })
 
+describe('봇 — 생각 보이기', () => {
+  it('남마다 쥔 번호와 읽은 것을 말하고, 제 패 이야기는 하지 않는다', () => {
+    const brain = new BotBrain('b1', 'hard', mulberry32(1))
+    const view = flopView([3, 1])
+    assert.equal(brain.explain(view), null, '아직 생각한 적이 없다')
+    brain.decide(view, ['7h', '6s'] as Card[])
+    const text = brain.explain(view)!
+    const lines = text.split('\n')
+    // 1라운드 신호는 공용 카드가 깔리면 흐려진다. 방향만 본다.
+    assert.match(lines[0], /^· b2: 1라운드 3번 → (센|중간쯤으로) /)
+    assert.match(lines[1], /^· b3: 1라운드 1번 → (약한|중간쯤으로) /)
+    assert.doesNotMatch(text, /7h|6s|페어|하이카드|내 패/)
+  })
+
+  it('쥔 번호가 없는 사람은 모르겠다고 한다', () => {
+    const brain = new BotBrain('b1', 'hard', mulberry32(1))
+    const view = freshView()
+    brain.decide(view, ['As', 'Ah'] as Card[])
+    assert.match(brain.explain(view)!, /b2: 아직 쥔 번호가 없어 모르겠어요/)
+  })
+})
+
 describe('봇 — 사람 버릇 배우기', () => {
   /** 판이 끝난 화면. b2 가 센 패(A 트리플)를 쥐고도 늘 1번을 쥐었다. */
   function shyShowdown(heist: number): GameView {

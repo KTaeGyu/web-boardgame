@@ -654,6 +654,8 @@ export interface ServerToClientEvents {
    * 게임 알림(game:toast)과 다른 통로인 이유가 그것이다. 저쪽은 지나가는 소식이고
    * 이쪽은 사람이 닫아야 다음이 있다.
    */
+  /** 봇마다 남의 토큰을 어떻게 읽었나(봇 id → 글). 봇 자리의 (?) 에 뜬다. */
+  'tutorial:thoughts': (payload: Record<string, string>) => void
   'tutorial:tip': (payload: {
     step: number
     total: number

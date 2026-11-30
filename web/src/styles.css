@@ -381,11 +381,76 @@ select {
   font-weight: 700;
 }
 
-.bot-level__hint {
-  margin: 6px 0 0;
+.bot-level__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 2px;
   color: var(--ink-dim);
   font-size: 12px;
-  text-align: center;
+}
+
+/* ── (?) 도움말 ─────────────────────────── */
+.help {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-dim);
+  font: 700 11px/1 inherit;
+  cursor: help;
+}
+
+.help:hover,
+.help--open {
+  border-color: var(--gold-dim);
+  color: var(--ink);
+}
+
+/* 손가락으로 누를 자리는 보이는 동그라미보다 넓게. */
+@media (hover: none) {
+  .help {
+    position: relative;
+  }
+  .help::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+}
+
+.help-tip {
+  position: fixed;
+  z-index: var(--z-tip);
+  padding: 10px 12px;
+  border: 1px solid var(--gold-dim);
+  border-radius: 8px;
+  background: var(--tip-bg);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-line;
+  word-break: keep-all;
+  box-shadow: 0 8px 24px rgba(var(--shadow-rgb), 0.6);
+}
+
+.help-tip__title {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--gold, #d4a93c);
+  font-size: 12px;
+}
+
+.seat__help {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
 }
 
 /* ── 표제 ─────────────────────────────── */

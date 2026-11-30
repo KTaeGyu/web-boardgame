@@ -43,6 +43,7 @@ import { sfx } from '../lib/sfx.ts'
 import { socket } from '../lib/socket.ts'
 // 사람들과 하는 판은 서버에서, 혼자 해보기는 화면 안에서 돈다. 이 화면은 그 차이를 모른다.
 import { call, useServerEvent } from '../lib/transport.ts'
+import { Help } from '../components/Help.tsx'
 import { localRunning } from '../lib/localGame.ts'
 import { usePrefs } from '../lib/prefs.ts'
 import { useEscapeBlock, useEscapeFallback } from '../lib/useEscape.ts'
@@ -373,6 +374,9 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
   )
 
   useServerEvent('tutorial:tip', useCallback((payload: TipPayload) => setTip(payload), []))
+  // 연습판 봇이 남의 토큰을 어떻게 읽었나. 봇 자리의 (?) 에 뜬다.
+  const [thoughts, setThoughts] = useState<Record<string, string>>({})
+  useServerEvent('tutorial:thoughts', useCallback((payload: Record<string, string>) => setThoughts(payload), []))
 
   /*
    * 판이 끝나면 보던 사람도 대기실로 따라 들어간다 — **보던 채로.**
@@ -1018,6 +1022,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
               emote={emotes.live[player.id]}
               turn={turnId === player.id}
               dealer={game.dealer?.id === player.id}
+              thought={thoughts[player.id]}
               exited={(game.exited ?? []).includes(player.id)}
               result={game.reveal?.reveals.find((one) => one.playerId === player.id)}
               lockedTokens={lockedTokens}
@@ -1441,6 +1446,8 @@ interface SeatProps {
   player: GamePlayerView
   /** 딜러 변형에서 이 사람이 지금 딜러인가. */
   dealer?: boolean
+  /** 봇이 남의 토큰을 어떻게 읽었나. 있으면 이름 옆에 (?) 가 선다. */
+  thought?: string
   round: Round
   phase: GameView['phase']
   lockedTokens: number[]
@@ -1501,6 +1508,11 @@ function PlayerSeat(props: SeatProps) {
         {props.dealer && <em className="dealer-chip" title="딜러">D</em>}
         {player.displayName}
       </span>
+      {props.thought && (
+        <span className="seat__help">
+          <Help title={`${player.displayName}의 생각`} label={`${player.displayName}의 생각 보기`} text={props.thought} />
+        </span>
+      )}
       <Verdict result={result} />
       {exited && <span className="verdict-chip verdict-chip--out">🚪 퇴장</span>}
       <TokenTrack {...props} />

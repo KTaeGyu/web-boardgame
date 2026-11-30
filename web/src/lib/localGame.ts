@@ -70,6 +70,7 @@ function sendGame(options: { hands?: boolean } = {}): void {
   sendToasts()
   // 봇이 다음 한 수를 생각한다. 예약은 늘 최신 상태 기준이다.
   live.tutorial.poke()
+  emit('tutorial:thoughts', live.tutorial.thoughts())
   if (options.hands) sendHand()
   scheduleUnlock()
   scheduleReveal()
