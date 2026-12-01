@@ -1725,7 +1725,7 @@
 
 /* 같은 계열 안에서만 튼다 — ♣ 는 검정 쪽 짙은 녹회색, ♦ 는 빨강 쪽 주황빛. 파랑·초록까지 가면 낯설다. */
 .card--club {
-  color: #2e5240;
+  color: #2b6a45;
 }
 
 .card--diamond {
@@ -1807,12 +1807,13 @@
 }
 
 .card__suit {
-  font-size: 20px;
+  font-size: 24px;
   line-height: 1;
 }
 
+/* 무늬는 색보다 모양으로 가른다 — 작은 카드일수록 숫자보다 크게. */
 .card--sm .card__suit {
-  font-size: 15px;
+  font-size: 18px;
 }
 
 @keyframes card-in {
@@ -4076,5 +4077,130 @@ button.token:active:not(:disabled) {
   .seat__nudge-bell--ring,
   .my-seat__rung {
     animation-duration: 0.01s;
+  }
+}
+
+/*
+ * 가운데 토큰 — 이 게임의 유일한 조작이라 판에서 가장 큰 단추여야 한다.
+ * 판 전체가 zoom 으로 줄어도 화면에서 44px 밑으로는 안 내려가게 판의 배율로 되나눈다.
+ */
+.table__tokens {
+  --tk: max(48px, calc(44px / var(--stage-zoom, 1)));
+  gap: calc(var(--tk) * 0.28);
+  min-height: var(--tk);
+}
+
+.table__tokens > .token {
+  width: var(--tk);
+  height: var(--tk);
+  font-size: calc(var(--tk) * 0.42);
+}
+
+/* 판이 기다리는 사람 — 차례 반짝임(금색)과 갈리게 옅은 점선이 숨쉰다. 자리 크기는 그대로. */
+.seat--waiting,
+.my-seat--waiting {
+  outline: 2px dashed rgba(212, 169, 60, 0.55);
+  outline-offset: 3px;
+  animation: waiting-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes waiting-breathe {
+  0%, 100% { outline-color: rgba(212, 169, 60, 0.15); }
+  50% { outline-color: rgba(212, 169, 60, 0.7); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat--waiting,
+  .my-seat--waiting {
+    animation: none;
+  }
+}
+
+/* 금고·경보 — 판의 승패라 위 막대에서 가장 먼저 읽혀야 한다. */
+.mark-row {
+  align-items: center;
+}
+
+.mark-row__icon {
+  font-size: 15px;
+  line-height: 1;
+  margin-right: 2px;
+}
+
+.game-bar .mark {
+  width: 20px;
+  height: 20px;
+  border-width: 2.5px;
+}
+
+.game-bar .mark--on {
+  animation: mark-pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+
+@keyframes mark-pop {
+  0% { transform: scale(0.4); }
+  60% { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+
+/* 라운드 진행 — 공용 카드 위, 토큰 색과 같은 색으로 지금 자리만 찬다. */
+.round-steps {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.round-steps__step {
+  /* 판이 줄어도 화면에서 11px 밑으로 안 내려가게 — 토큰과 같은 셈. */
+  --rs: max(12px, calc(11px / var(--stage-zoom, 1)));
+  padding: calc(var(--rs) * 0.25) calc(var(--rs) * 0.7);
+  white-space: nowrap;
+  border-radius: 999px;
+  border: 1px solid rgba(232, 227, 211, 0.25);
+  font-size: var(--rs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: rgba(232, 227, 211, 0.45);
+}
+
+.round-steps__step--done {
+  color: rgba(232, 227, 211, 0.7);
+  border-color: rgba(232, 227, 211, 0.4);
+}
+
+.round-steps__step--now {
+  color: #1a1a1a;
+  border-color: transparent;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.round-steps__step--now.round-steps__step--white { background: linear-gradient(180deg, #fdfcf7, #ddd8c8); }
+.round-steps__step--now.round-steps__step--yellow { background: linear-gradient(180deg, #f5d76e, #d9b430); }
+.round-steps__step--now.round-steps__step--orange { background: linear-gradient(180deg, #f2a950, #dd8420); }
+.round-steps__step--now.round-steps__step--red { background: linear-gradient(180deg, #e2635a, #c03b32); color: #fff4f2; }
+
+@media (prefers-reduced-motion: reduce) {
+  .game-bar .mark--on {
+    animation: none;
+  }
+}
+
+/* 내 자리 — 넓은 화면에서는 카드를 한 단계 키우고 칸 가운데로 모은다. */
+@media (min-width: 641px) {
+  .game-hud .my-seat {
+    justify-content: center;
+  }
+
+  .game-hud .my-seat .my-seat__cards .card {
+    zoom: 1.2;
+  }
+}
+
+@media (min-width: 1800px) and (min-height: 950px) {
+  .game-hud .my-seat .my-seat__cards .card {
+    zoom: 1.4;
   }
 }

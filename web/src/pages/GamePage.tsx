@@ -3,9 +3,11 @@ import { useNavigate, useParams } from 'react-router-dom'
 import {
   CHALLENGES,
   ROUNDS,
+  ROUND_COLOR,
   ROUND_LABEL,
   TOKEN_LOCK_MS,
   canNudge,
+  waitingOn,
   usableCommunity,
   rulesForView,
   orderForReading,
@@ -921,6 +923,11 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
 
   const me = game.players.find((player) => player.id === playerId)
   const others = game.players.filter((player) => player.id !== playerId)
+  // 판이 기다리는 사람. 결과 공개는 차례 반짝임이 이미 말하므로 따로 표시하지 않는다.
+  const waiting = game.phase === 'revealing' ? [] : waitingOn(game)
+  const waitingNames = waiting
+    .map((id) => (id === playerId ? '나' : game.players.find((player) => player.id === id)?.displayName ?? ''))
+    .join(' · ')
   const picking = game.phase === 'picking'
   const countdown = autoLeft !== null && autoLeft > 0 ? autoLeft : null
   /*
@@ -946,12 +953,14 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
         <span className="game-bar__heist">{game.heist}번째 금고</span>
         {/* 금고와 경보를 두 줄로 나눈다. 좁은 화면에서 한 줄로 늘어놓으면 나가기가 밀려난다. */}
         <span className="game-bar__marks" title={`금고 ${game.vaults} / 경보 ${game.alarms}`}>
-          <span className="mark-row">
+          <span className="mark-row" aria-label={`금고 ${game.vaults} / ${game.vaultsToWin}`}>
+            <span className="mark-row__icon" aria-hidden="true">🔓</span>
             {Array.from({ length: game.vaultsToWin }, (_, i) => (
               <i key={`v${i}`} className={`mark mark--vault ${i < game.vaults ? 'mark--on' : ''}`} />
             ))}
           </span>
-          <span className="mark-row">
+          <span className="mark-row" aria-label={`경보 ${game.alarms} / ${game.alarmsToLose}`}>
+            <span className="mark-row__icon" aria-hidden="true">🚨</span>
             {Array.from({ length: game.alarmsToLose }, (_, i) => (
               <i key={`a${i}`} className={`mark mark--alarm ${i < game.alarms ? 'mark--on' : ''}`} />
             ))}
@@ -970,8 +979,9 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
             )}
           </span>
         )}
+        {/* 라운드는 테이블 위 진행 표시가 말한다. 여기는 좁은 화면 몫으로 짧게만. */}
         <span className="game-bar__round">
-          {picking ? `${game.round}라운드 · ${ROUND_LABEL[game.round]}` : '쇼다운'}
+          {picking ? `${game.round}라운드` : '쇼다운'}
         </span>
         {spectating && <span className="game-bar__watching">관전 중</span>}
         <button type="button" className="game-bar__leave" onClick={() => setConfirmLeave(true)}>
@@ -1026,7 +1036,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
       <div className="stage" ref={stage.ref}>
       <div
         className={`stage__inner stage__inner--${stage.shape} ${others.length >= 6 ? 'stage__inner--crowded' : ''}`}
-        style={{ width: STAGE[stage.shape].width, height: STAGE[stage.shape].height, zoom: stage.zoom }}
+        style={{ width: STAGE[stage.shape].width, height: STAGE[stage.shape].height, zoom: stage.zoom, ['--stage-zoom' as string]: stage.zoom }}
       >
       <div className="seats-area">
         {/* 좁은 화면에서만 보인다. 넓은 화면은 카드도 칩도 이미 다 보인다. */}
@@ -1049,6 +1059,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
               holeCount={game.holeCount}
               emote={emotes.live[player.id]}
               turn={turnId === player.id}
+              waiting={waiting.includes(player.id)}
               dealer={game.dealer?.id === player.id}
               bot={!tutorial && botIds.includes(player.id)}
               thought={thoughts[player.id]}
@@ -1078,6 +1089,20 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
       */}
       <div className="table-row">
       <section className="table">
+        {picking && (
+          <ol className="round-steps" aria-label={`${game.round}라운드 · ${ROUND_LABEL[game.round]}`}>
+            {ROUNDS.map((r) => (
+              <li
+                key={r}
+                className={`round-steps__step round-steps__step--${ROUND_COLOR[r]} ${
+                  r === game.round ? 'round-steps__step--now' : r < game.round ? 'round-steps__step--done' : ''
+                }`}
+              >
+                {ROUND_LABEL[r]}
+              </li>
+            ))}
+          </ol>
+        )}
         {game.changeVote?.open && picking && (
           <p className="vote-banner">
             말하지 말고 바꿀 공용 카드 한 장을 누르세요 · {game.changeVote.voted.length} / {game.players.filter((p) => p.connected).length}
@@ -1160,7 +1185,9 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
       <div className="game-hud">
       {me && (
         <section
-          className={`my-seat ${me.ready ? 'my-seat--ready' : ''} ${myTurn ? 'my-seat--turn' : ''}`}
+          className={`my-seat ${me.ready ? 'my-seat--ready' : ''} ${myTurn ? 'my-seat--turn' : ''} ${
+            waiting.includes(playerId) ? 'my-seat--waiting' : ''
+          }`}
         >
           {myTurn && (
             <button type="button" className="my-seat__reveal" onClick={() => void call('game:reveal', {})}>
@@ -1270,8 +1297,11 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
           <span className="game-actions__status">
             {game.canConfirm
               ? `확정 ${game.players.filter((p) => p.ready).length} / ${game.players.length}` +
-                (autoLeft !== null ? ` · ${autoLeft}초 뒤 자동 확정` : '')
-              : '모두가 토큰을 가져가면 확정할 수 있습니다'}
+                (autoLeft !== null ? ` · ${autoLeft}초 뒤 자동 확정` : '') +
+                (waitingNames ? ` · ${waitingNames} 기다리는 중` : '')
+              : waitingNames
+                ? `${waitingNames} 기다리는 중 — 모두 토큰을 쥐면 확정할 수 있습니다`
+                : '모두가 토큰을 가져가면 확정할 수 있습니다'}
           </span>
         )}
       </footer>
@@ -1506,6 +1536,8 @@ interface SeatProps {
   emote?: LiveEmote
   /** 결과 공개에서 지금 이 사람이 열 차례인가. */
   turn?: boolean
+  /** 판이 이 사람을 기다리고 있다. */
+  waiting?: boolean
   /** 결과 공개에서 이 사람이 연 결과. 열기 전이면 없다. */
   result?: ShowdownReveal
   /** 지금 차례에 한 장씩 여는 중인 손패 — 연 장만 앞면, 나머지는 null. */
@@ -1540,7 +1572,7 @@ function PlayerSeat(props: SeatProps) {
     <div
       className={`seat ${player.connected ? '' : 'seat--offline'} ${player.ready ? 'seat--ready' : ''} ${
         turn ? 'seat--turn' : ''
-      }`}
+      } ${props.waiting ? 'seat--waiting' : ''}`}
     >
       {/*
         자리 위로 떠오른다. **이름 칸에 두지 않는다** — 그쪽은 긴 이름을 자르려고

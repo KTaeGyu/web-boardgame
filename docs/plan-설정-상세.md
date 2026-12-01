@@ -16,7 +16,7 @@
 - 저장 열쇠는 셋으로 갈려 있다 — 소리(`audio.ts` 자기 열쇠) · 화면 크기 `the-gang:density` · 그 밖 `the-gang:prefs`.
   **새 항목은 `prefs.ts` 에 모은다**(`load()` 가 칸마다 기본값을 채우는 구조라 칸만 늘리면 된다).
 - 애니메이션은 이미 `@media (prefers-reduced-motion: reduce)` 가 여덟 군데 있다(`game.css` 셋 · `styles.css` 다섯) — OS 설정만 따르고 앱 안 스위치는 없다.
-- 4색 덱은 `game.css` 의 ♣ `#2e5240` · ♦ `#d65a1c` 두 줄로(같은 계열 안에서만 튼다) 늘 켜져 있다.
+- 4색 덱은 `game.css` 의 ♣ `#2b6a45` · ♦ `#d65a1c` 두 줄로(같은 계열 안에서만 튼다) 늘 켜져 있다.
 - 효과음은 `sfx.ts` 에 이름 27개(`click`·`take`·`steal`·`revealOk`·`vault`·`alarm` …)가 한 볼륨(`sfxGain`)을 함께 쓴다.
 
 ## 추가할 항목

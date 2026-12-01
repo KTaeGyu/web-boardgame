@@ -3273,3 +3273,18 @@ body.scroll-locked {
   padding: 6px 12px;
   white-space: nowrap;
 }
+
+/*
+ * 넓은 화면에서는 안내를 오른쪽 아래 빈자리로 — 위 가운데면 테이블 머리와 남의 자리를 덮는다.
+ * 좁은 화면은 위에 둔다. 아래로 내리면 안내가 누르라는 내 카드·확정을 가린다.
+ */
+@media (min-width: 1100px) {
+  .tip {
+    top: auto;
+    bottom: 110px;
+    left: auto;
+    right: 16px;
+    transform: none;
+    width: 320px;
+  }
+}
