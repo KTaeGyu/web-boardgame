@@ -9,7 +9,9 @@ import type { Server, Socket } from 'socket.io'
 import {
   EMOTE_COOLDOWN_MS,
   MIN_PLAYERS,
+  NUDGE_COOLDOWN_MS,
   TOKEN_LOCK_MS,
+  canNudge,
   emoteOf,
   sanitizeEquipped,
   type Equipped,
@@ -146,6 +148,7 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
   const chatRate = new Map<string, { times: number[]; blockedUntil: number }>()
   /** 감정표현을 마지막으로 낸 시각. 도배만 막는 자리라 대화처럼 창을 세지 않는다. */
   const emoteAt = new Map<string, number>()
+  const nudgeAt = new Map<string, number>()
   /**
    * 자리의 주인 계정. 로그인하고 앉은 사람만 적힌다.
    *
@@ -614,6 +617,26 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       if (line) io.to(code).emit('chat:message', line)
     })
 
+    socket.on('game:nudge', (payload, ack) => {
+      const playerId = playerOfSocket.get(socket.id)
+      const code = playerId ? store.codeOf(playerId) : null
+      const game = code ? games.get(code) : undefined
+      if (!playerId || !code) return ack({ ok: false, code: 'NOT_IN_ROOM', message: '방에 들어와 있지 않습니다.' })
+      if (!game) return ack({ ok: false, code: 'GAME_NOT_RUNNING', message: '진행 중인 판이 없습니다.' })
+      const targetId = String(payload?.targetId ?? '')
+      if (!canNudge(game.view(), playerId, targetId)) {
+        return ack({ ok: false, code: 'WRONG_PHASE', message: '지금은 재촉할 수 없습니다.' })
+      }
+      const now = Date.now()
+      if (now - (nudgeAt.get(playerId) ?? 0) < NUDGE_COOLDOWN_MS) {
+        return ack({ ok: false, code: 'TOO_FAST', message: '조금 뒤에 다시 누를 수 있습니다.' })
+      }
+      nudgeAt.set(playerId, now)
+      ack({ ok: true, value: null })
+      const targetSocket = socketOfPlayer.get(targetId)
+      if (targetSocket) io.to(targetSocket).emit('game:nudged', { fromId: playerId })
+    })
+
     socket.on('chat:send', ({ text }, ack) => {
       const playerId = playerOfSocket.get(socket.id)
       const code = playerId ? store.codeOf(playerId) : null
@@ -711,6 +734,7 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       // 끊길 때 치우는 자리지만, 나가기가 먼저 연결 고리를 끊어 그때는 누구인지 모른다.
       chatRate.delete(playerId)
       emoteAt.delete(playerId)
+      nudgeAt.delete(playerId)
       // 판 도중에 떠나도 그동안 연 금고는 남는다. 미뤄 둔 골드를 여기서 내보낸다.
       const email = accountOfPlayer.get(playerId)
       if (email) accounts.release(email)
@@ -1172,6 +1196,7 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       if (playerId) {
         chatRate.delete(playerId)
         emoteAt.delete(playerId)
+        nudgeAt.delete(playerId)
       }
       unbind(socket.id, playerId)
       // 방에 들지 않은 사람이 나가도 「지금 몇 명」은 달라진다.

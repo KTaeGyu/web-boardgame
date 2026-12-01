@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
 
 import { io as connect, type Socket } from 'socket.io-client'
-import { TOKEN_LOCK_MS, type Card, type GameView, type Result, type RoomView } from '@the-gang/shared'
+import { NUDGE_COOLDOWN_MS, TOKEN_LOCK_MS, type Card, type GameView, type Result, type RoomView } from '@the-gang/shared'
 
 import { createApp, type GameApp } from '../src/app.ts'
 
@@ -727,5 +727,45 @@ describe('대화 도배', () => {
     const { host } = await seatThree()
     const sent = await call<null>(host.socket, 'chat:send', { text: '   ' })
     assert.equal(sent.ok, true, '붉어질 이유가 없는데 붉어지면 안 된다')
+  })
+})
+
+describe('재촉', () => {
+  it('마친 사람이 아직인 사람을 재촉하면 그 사람에게만 종이 간다', async () => {
+    const { people, host } = await seatThree()
+    const [ga, na, da] = people
+    unwrap(
+      await call<RoomView>(host.socket, 'room:settings', {
+        mode: 'custom',
+        pickedChallenges: [1],
+        specialistRounds: [null],
+        specialistRandomRounds: [false],
+        randomChallenges: 0,
+        vaultsToWin: 1,
+        alarmsToLose: 1,
+      }),
+    )
+    unwrap(await call<GameView>(host.socket, 'game:start'))
+    await waitState(ga, (v) => v.phase === 'picking')
+    unwrap(await call<null>(ga.socket, 'game:take', { token: 1 }))
+    await waitState(ga, (v) => v.players.some((p) => p.id === ga.playerId && p.currentToken === 1))
+
+    let daHeard = false
+    da.socket.on('game:nudged', () => (daHeard = true))
+    const heard = until<{ fromId: string }>(na.socket, 'game:nudged', () => true)
+    unwrap(await call<null>(ga.socket, 'game:nudge', { targetId: na.playerId }))
+    assert.equal((await heard).fromId, ga.playerId)
+
+    // 곧바로 또 누르면 쿨타임에 걸린다.
+    const fast = await call<null>(ga.socket, 'game:nudge', { targetId: da.playerId })
+    assert.equal(fast.ok ? '' : fast.code, 'TOO_FAST')
+
+    // 아직 안 한 사람은 재촉할 수 없고, 마친 사람은 재촉받지 않는다.
+    const notDone = await call<null>(na.socket, 'game:nudge', { targetId: da.playerId })
+    assert.equal(notDone.ok ? '' : notDone.code, 'WRONG_PHASE')
+    await new Promise((resolve) => setTimeout(resolve, NUDGE_COOLDOWN_MS + 30))
+    const done = await call<null>(na.socket, 'game:nudge', { targetId: ga.playerId })
+    assert.equal(done.ok ? '' : done.code, 'WRONG_PHASE')
+    assert.equal(daHeard, false)
   })
 })

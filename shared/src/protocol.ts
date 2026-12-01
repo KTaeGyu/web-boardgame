@@ -477,6 +477,8 @@ export interface ClientToServerEvents {
    * 화면이 글자를 보내면 그것이 그대로 남의 화면에 뜬다.
    */
   'emote:send': (payload: { id: string }, ack: (result: Result<null>) => void) => void
+  /** 아직 안 한 사람에게 종을 울린다. 판의 흐름과 따로 돈다. */
+  'game:nudge': (payload: { targetId: string }, ack: (result: Result<null>) => void) => void
   /** 방 목록 페이지에 머무는 동안 갱신을 받기 위해 구독한다. */
   'rooms:watch': (payload: { watching: boolean }) => void
 
@@ -601,6 +603,8 @@ export interface ServerToClientEvents {
    * 대화에 남는 줄은 「무슨 말을 했나」의 기록이다 — 둘은 수명이 다르다.
    */
   emote: (payload: { playerId: string; id: string }) => void
+  /** 재촉받은 사람에게만. */
+  'game:nudged': (payload: { fromId: string }) => void
   /** 서버가 감당할 수 있는 인원을 넘겼다. 곧 연결이 끊긴다. */
   'server:full': (payload: { message: string }) => void
   /**

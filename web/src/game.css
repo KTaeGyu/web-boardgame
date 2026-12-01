@@ -4014,3 +4014,67 @@ button.token:active:not(:disabled) {
     transition: none;
   }
 }
+
+/* 재촉 종 — 남의 카드 귀퉁이에 떠 있어 자리 크기를 바꾸지 않는다. */
+.seat__nudge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--card);
+  font-size: 13px;
+  line-height: 22px;
+  cursor: pointer;
+}
+
+.seat__nudge:hover {
+  border-color: var(--accent, #d4a017);
+}
+
+.seat__nudge-bell {
+  display: inline-block;
+  transform-origin: 50% 10%;
+}
+
+.seat__nudge-bell--ring {
+  animation: bell-ring 0.4s ease-out;
+}
+
+/* 재촉받은 쪽 — 이름 위로 종 하나가 흔들리며 떠올랐다 사라진다. */
+.my-seat__rung {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 4px);
+  font-size: 22px;
+  pointer-events: none;
+  transform-origin: 50% 10%;
+  animation: bell-rung 1.2s ease-out forwards;
+}
+
+@keyframes bell-ring {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(18deg); }
+  50% { transform: rotate(-14deg); }
+  75% { transform: rotate(8deg); }
+}
+
+@keyframes bell-rung {
+  0% { opacity: 0; transform: translateY(6px) rotate(0); }
+  15% { opacity: 1; transform: translateY(0) rotate(20deg); }
+  30% { transform: rotate(-16deg); }
+  45% { transform: rotate(10deg); }
+  60% { opacity: 1; transform: rotate(0); }
+  100% { opacity: 0; transform: translateY(-8px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat__nudge-bell--ring,
+  .my-seat__rung {
+    animation-duration: 0.01s;
+  }
+}

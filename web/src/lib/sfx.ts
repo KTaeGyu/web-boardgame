@@ -69,6 +69,8 @@ export type Sound =
   | 'scanRight'
   /** 스캔을 틀렸다. */
   | 'scanWrong'
+  /** 누가 나를 재촉했다. 차임벨. */
+  | 'nudge'
 
 let ctx: AudioContext | null = null
 let master: GainNode | null = null
@@ -81,14 +83,14 @@ let noiseBuffer: AudioBuffer | null = null
  * 크기가 0 일 때 아예 만들지 않는 것은 아끼려는 것이 아니라, 꺼둔 사람의 브라우저에
  * 오디오 장치를 잡아두지 않기 위해서다.
  */
-function ready(): number | null {
+function ready(allowHidden = false): number | null {
   const gain = sfxGain()
   if (gain <= 0) return null
   /*
    * 다른 탭·앱으로 가 있으면 내지 않는다. 브라우저가 숨은 창의 타이머를 늦춰(길게는
    * 1분에 한 번) 쇼다운의 공개 소리가 판이 넘어간 뒤에 뒤늦게 줄줄이 울렸다.
    */
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return null
+  if (!allowHidden && typeof document !== 'undefined' && document.visibilityState === 'hidden') return null
   try {
     if (!ctx) {
       ctx = new AudioContext()
@@ -195,7 +197,8 @@ function noise(
  * 카드는 몇 장이 깔리는가다. 나머지는 쓰지 않는다.
  */
 export function sfx(name: Sound, step = 0): void {
-  const now = ready()
+  // 재촉은 다른 창을 보고 있는 사람을 부르는 소리라 숨은 창에서도 낸다.
+  const now = ready(name === 'nudge')
   if (now === null) return
 
   switch (name) {
@@ -293,6 +296,14 @@ export function sfx(name: Sound, step = 0): void {
     case 'scanStart':
       noise(now, 0.5, { freq: 1200, q: 4, gain: 0.08, to: 3000 })
       tone(now, 400, 0.5, { type: 'sawtooth', gain: 0.09, to: 1400 })
+      break
+
+    // 차임벨 — 딩동. 배음 하나를 얹어 쇠붙이 울림을 낸다.
+    case 'nudge':
+      tone(now, 1319, 0.6, { gain: 0.16 })
+      tone(now, 2638, 0.25, { gain: 0.04 })
+      tone(now + 0.18, 1047, 0.8, { gain: 0.16 })
+      tone(now + 0.18, 2094, 0.3, { gain: 0.04 })
       break
 
     case 'scanRight':

@@ -5,6 +5,7 @@ import {
   ROUNDS,
   ROUND_LABEL,
   TOKEN_LOCK_MS,
+  canNudge,
   usableCommunity,
   rulesForView,
   orderForReading,
@@ -339,6 +340,16 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
   useServerEvent(
     'game:jokerPick',
     useCallback((payload: { cards: Card[] | null }) => setJokerPick(payload.cards), []),
+  )
+
+  // 재촉받았다 — 차임벨과 내 자리의 종. 열쇠를 바꿔야 연달아 받아도 다시 흔들린다.
+  const [rung, setRung] = useState(0)
+  useServerEvent(
+    'game:nudged',
+    useCallback(() => {
+      sfx('nudge')
+      setRung((n) => n + 1)
+    }, []),
   )
 
   useServerEvent(
@@ -1050,6 +1061,11 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
               busy={flying}
               tokenRef={tokenRef}
               onTakeToken={take}
+              onNudge={
+                !spectating && !tutorial && !botIds.includes(player.id) && canNudge(game, playerId, player.id)
+                  ? () => void call('game:nudge', { targetId: player.id })
+                  : undefined
+              }
             />
             </div>
           ))}
@@ -1175,6 +1191,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
           <div className="my-seat__info">
             <span className="my-seat__name">
               <EmoteBubble emote={emotes.live[playerId]} />
+              {rung > 0 && <span key={rung} className="my-seat__rung" aria-hidden="true">🔔</span>}
               {game.dealer?.id === playerId && <em className="dealer-chip" title="딜러">D</em>}
               {me.displayName} (나)
               {me.ready && <em className="my-seat__ready">확정</em>}
@@ -1499,6 +1516,8 @@ interface SeatProps {
   bot?: boolean
   tokenRef: (token: number) => (node: HTMLElement | null) => void
   onTakeToken: (token: number) => void
+  /** 있으면 카드에 종이 붙는다 — 나는 마쳤고 이 사람은 아직일 때. */
+  onNudge?: () => void
 }
 
 /**
@@ -1528,6 +1547,7 @@ function PlayerSeat(props: SeatProps) {
         overflow: hidden 이 걸려 있어 말풍선이 통째로 잘린다(실제로 그랬다).
       */}
       <EmoteBubble emote={emote} />
+      {props.onNudge && <NudgeBell name={player.displayName} onNudge={props.onNudge} />}
       <div className="seat__cards">
         {/* 열쇠는 자리+카드 — 먼저 연 장은 다 열 때 다시 뒤집히지 않는다. */}
         {(opened ?? Array.from({ length: holeCount }, () => null)).map((card, index) =>
@@ -1553,6 +1573,28 @@ function PlayerSeat(props: SeatProps) {
       <TokenTrack {...props} />
       {!player.connected && <span className="seat__away">자리 비움</span>}
     </div>
+  )
+}
+
+/** 남의 카드에 붙는 종. 누를 때마다 한 번 흔들린다. */
+function NudgeBell({ name, onNudge }: { name: string; onNudge: () => void }) {
+  const [shake, setShake] = useState(0)
+  return (
+    <button
+      type="button"
+      className="seat__nudge"
+      title={`${name}님 재촉하기`}
+      aria-label={`${name}님 재촉하기`}
+      onClick={(event) => {
+        event.stopPropagation()
+        setShake((n) => n + 1)
+        onNudge()
+      }}
+    >
+      <span key={shake} className={shake > 0 ? 'seat__nudge-bell seat__nudge-bell--ring' : 'seat__nudge-bell'}>
+        🔔
+      </span>
+    </button>
   )
 }
 
