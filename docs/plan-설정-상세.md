@@ -16,7 +16,7 @@
 - 저장 열쇠는 셋으로 갈려 있다 — 소리(`audio.ts` 자기 열쇠) · 화면 크기 `the-gang:density` · 그 밖 `the-gang:prefs`.
   **새 항목은 `prefs.ts` 에 모은다**(`load()` 가 칸마다 기본값을 채우는 구조라 칸만 늘리면 된다).
 - 애니메이션은 이미 `@media (prefers-reduced-motion: reduce)` 가 여덟 군데 있다(`game.css` 셋 · `styles.css` 다섯) — OS 설정만 따르고 앱 안 스위치는 없다.
-- 4색 덱은 `game.css` 의 ♣ `#1d7a3c` · ♦ `#1f5cc4` 두 줄로 늘 켜져 있다.
+- 4색 덱은 `game.css` 의 ♣ `#2e5240` · ♦ `#d65a1c` 두 줄로(같은 계열 안에서만 튼다) 늘 켜져 있다.
 - 효과음은 `sfx.ts` 에 이름 27개(`click`·`take`·`steal`·`revealOk`·`vault`·`alarm` …)가 한 볼륨(`sfxGain`)을 함께 쓴다.
 
 ## 추가할 항목
@@ -46,9 +46,9 @@
 | 항목 | 무엇 | 왜 | 어디를 고치나 | 공수 |
 |---|---|---|---|---|
 | 3-1 애니메이션 줄이기 | 「OS 설정 따르기 / 줄이기 / 다 보기」 셋 | 저사양 폰·멀미. 지금은 OS 설정을 바꿔야만 된다 | `<html data-motion="reduce">` 를 붙이고 기존 `@media (prefers-reduced-motion)` 여덟 덩이를 `:root[data-motion=reduce]` 에도 걸리게 복제(또는 덩이 안 규칙을 클래스로 옮김) · 부트 스크립트에 한 줄 · JS 쪽 애니메이션(`useTokenFlight`, 카드 뒤집기 시간)도 같은 값을 읽게 | 4h |
-| 3-2 4색 덱 켜기/끄기 | ♣ 초록 · ♦ 파랑을 끄면 전통 2색 | 4색이 낯선 사람도 있다(요청은 ♠♣ 헷갈림이었다) | `game.css` 두 줄을 `:root:not([data-suits=two])` 아래로 · `Prefs.fourColor`(기본 켬) · 부트 스크립트 | 1h |
+| 3-2 4색 덱 켜기/끄기 | ♣ 녹회색 · ♦ 주황빛을 끄면 전통 2색 | 4색이 낯선 사람도 있다(요청은 ♠♣ 헷갈림이었다) | `game.css` 두 줄을 `:root:not([data-suits=two])` 아래로 · `Prefs.fourColor`(기본 켬) · 부트 스크립트 | 1h |
 | 3-3 카드 크기 | 화면 크기(전체 zoom)와 따로 카드만 한 단계 크게 | 전체를 키우면 10인 판이 넘친다. 카드 글자만 크면 된다는 경우 | `PlayingCard` 쪽 CSS 변수(`--card-w`) 하나로 묶은 뒤 `data-card-size` 로 바꿈 — **먼저 카드 크기가 변수 하나로 모여 있는지부터** 센다(흩어져 있으면 공수 2배) | 3h |
-| 3-4 색약 보조 무늬 | 무늬 글자 옆에 작은 기호(♣ 에 점, ♦ 에 줄 등) 또는 모서리 글자(S/H/D/C) | 4색 덱은 적록 색약에게 ♣(초록)·♥(빨강)이 다시 헷갈린다 | `PlayingCard.tsx` 에 조건부 한 칸 · `Prefs.suitMarks` | 2h |
+| 3-4 색약 보조 무늬 | 무늬 글자 옆에 작은 기호(♣ 에 점, ♦ 에 줄 등) 또는 모서리 글자(S/H/D/C) | 같은 계열이라 색약이면 ♦·♥ 가 다시 붙어 보인다 | `PlayingCard.tsx` 에 조건부 한 칸 · `Prefs.suitMarks` | 2h |
 
 ### 4. 게임
 
