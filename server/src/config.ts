@@ -14,6 +14,8 @@ export const CORS_ORIGINS = RAW_ORIGINS.split(',')
 
 /** 유예를 넘긴 자리를 치우러 도는 주기. 유예 자체보다 촘촘해야 한다. */
 export const SWEEP_INTERVAL_MS = 5_000
+/** 판 도중 끊긴 자리를 봇이 맡기까지. 새로고침·잠깐 끊김은 넘긴다. */
+export const STAND_IN_MS = 30_000
 
 /**
  * 한 서버가 감당할 양. 게임 규칙이 아니라 운영 한도이므로 환경변수로 조절한다.

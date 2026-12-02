@@ -3801,6 +3801,19 @@ button.token:hover:not(:disabled) {
   vertical-align: middle;
 }
 
+.stand-in-chip {
+  margin-left: 4px;
+  font-size: 12px;
+  font-style: normal;
+  vertical-align: middle;
+}
+
+/* 봇이 대신 두는 자리 — 사람이 없다는 것만 흐리게 알린다. 토큰은 그대로 읽혀야 한다. */
+.seat--stand-in .seat__cards,
+.seat--stand-in .seat__name {
+  opacity: 0.6;
+}
+
 .bot-chip {
   margin-left: 4px;
   padding: 0 5px;

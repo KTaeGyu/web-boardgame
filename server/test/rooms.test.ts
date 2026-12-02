@@ -991,3 +991,41 @@ describe('봇 앉히기', () => {
     assert.equal(store.updateSettings('p1', { botLevel: 'genius' as never }).ok, false)
   })
 })
+
+describe('봇이 맡은 자리', () => {
+  it('남은 사람이 있으면 유예가 지나도 치우지 않고, 판이 끝나면 다시 보통 끊김이다', () => {
+    const { store, advance } = makeStore(1_000)
+    const code = seed(store, ['p1', 'p2'])
+    store.setPhase(code, 'playing')
+    store.markDisconnected('p2')
+    store.setStandIn('p2', true)
+    advance(5_000)
+    store.sweep()
+    assert.equal(store.view(code)?.players.find((p) => p.id === 'p2')?.standIn, true)
+
+    store.setPhase(code, 'lobby')
+    store.sweep()
+    assert.equal(store.view(code)?.players.some((p) => p.id === 'p2'), false)
+  })
+
+  it('사람이 다 나갔으면 지키지 않는다', () => {
+    const { store, advance } = makeStore(1_000)
+    const code = seed(store, ['p1', 'p2'])
+    store.setPhase(code, 'playing')
+    store.markDisconnected('p2')
+    store.setStandIn('p2', true)
+    store.markDisconnected('p1')
+    advance(5_000)
+    const { closedCodes } = store.sweep()
+    assert.deepEqual(closedCodes, [code])
+  })
+
+  it('돌아오면 표시가 사라진다', () => {
+    const { store } = makeStore()
+    const code = seed(store, ['p1', 'p2'])
+    store.markDisconnected('p2')
+    store.setStandIn('p2', true)
+    store.joinRoom('p2', '민수', code)
+    assert.equal(store.view(code)?.players.find((p) => p.id === 'p2')?.standIn, undefined)
+  })
+})

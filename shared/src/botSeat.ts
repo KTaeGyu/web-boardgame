@@ -95,7 +95,9 @@ export interface BotTableOptions {
  */
 export class BotTable {
   private readonly game: Game
-  private readonly brains: BotBrain[]
+  private brains: BotBrain[]
+  private readonly level: BotLevel
+  private readonly rng: (() => number) | undefined
   private readonly onMoved: (move: BotMove) => void
   private readonly delayMs: number | null
   private readonly skip: Set<BotAction['kind']>
@@ -108,7 +110,27 @@ export class BotTable {
     this.onMoved = onMoved
     this.delayMs = options.delayMs ?? null
     this.skip = new Set(options.skip ?? [])
-    this.brains = botIds.map((id) => new BotBrain(id, options.level ?? 'normal', options.rng))
+    this.level = options.level ?? 'normal'
+    this.rng = options.rng
+    this.brains = botIds.map((id) => new BotBrain(id, this.level, this.rng))
+  }
+
+  has(id: string): boolean {
+    return this.brains.some((brain) => brain.id === id)
+  }
+
+  /** 끊긴 사람 자리를 맡는다. 다음 수부터 이 자리도 둔다. */
+  seat(id: string): void {
+    if (this.has(id)) return
+    this.brains.push(new BotBrain(id, this.level, this.rng))
+    this.poke()
+  }
+
+  /** 주인이 돌아왔다. 자리를 돌려준다. */
+  unseat(id: string): void {
+    this.brains = this.brains.filter((brain) => brain.id !== id)
+    if (this.brains.length === 0) this.clear()
+    else this.poke()
   }
 
   get size(): number {

@@ -132,6 +132,8 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
   const [tutorial, setTutorial] = useState(false)
   /** 방장이 앉힌 봇 자리. 판 화면에는 실리지 않아 방 상태에서 받는다. */
   const [botIds, setBotIds] = useState<string[]>([])
+  /** 끊긴 사람 대신 봇이 두는 자리. */
+  const [standInIds, setStandInIds] = useState<string[]>([])
   /** 카드가 나에게만 알려준 것들. 이번 판 동안 드로어에 남는다. */
   const [notes, setNotes] = useState<CardNote[]>([])
   /** 방금 도착한 쪽지. 한 번 보여주고 나면 드로어에서 다시 볼 수 있다. */
@@ -227,7 +229,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
     let alive = true
     const enter = async () => {
       // 보러 온 사람은 자리에 앉지 않는다. 같은 화면이지만 들어가는 문이 다르다.
-      const result = await call<{ hostId: string; phase: string; tutorial: boolean; players: { id: string; bot?: boolean }[] }>(
+      const result = await call<{ hostId: string; phase: string; tutorial: boolean; players: { id: string; bot?: boolean; standIn?: boolean }[] }>(
         spectating ? 'room:spectate' : 'room:join',
         { playerId, nickname, code, token: session()?.token },
       )
@@ -241,7 +243,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
        * 자리가 없으면 서버가 어차피 거절하므로, 한 번 물어보는 것으로 갈린다.
        */
       if (!result.ok && spectating) {
-        const seat = await call<{ hostId: string; phase: string; tutorial: boolean; players: { id: string; bot?: boolean }[] }>('room:join', {
+        const seat = await call<{ hostId: string; phase: string; tutorial: boolean; players: { id: string; bot?: boolean; standIn?: boolean }[] }>('room:join', {
           playerId,
           nickname,
           code,
@@ -269,6 +271,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
       setHostId(result.value.hostId)
       setTutorial(result.value.tutorial)
       setBotIds(result.value.players.filter((player) => player.bot).map((player) => player.id))
+      setStandInIds(result.value.players.filter((player) => player.standIn).map((player) => player.id))
       // 방은 있는데 판이 없으면 여기 있을 이유가 없다. 보러 온 사람은 관전 문으로 대기실에 든다.
       if (result.value.phase === 'lobby') {
         navigate(spectating ? `/rooms/${code}?watch=1` : `/rooms/${code}`, { replace: true })
@@ -432,11 +435,18 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
   useServerEvent(
     'room:updated',
     useCallback(
-      (room: { code: string; phase: string; hostId: string; tutorial: boolean; players: { id: string; bot?: boolean }[] }) => {
+      (room: {
+        code: string
+        phase: string
+        hostId: string
+        tutorial: boolean
+        players: { id: string; bot?: boolean; standIn?: boolean }[]
+      }) => {
         if (room.code !== code) return
         setHostId(room.hostId)
         setTutorial(room.tutorial)
         setBotIds(room.players.filter((player) => player.bot).map((player) => player.id))
+        setStandInIds(room.players.filter((player) => player.standIn).map((player) => player.id))
         // 판이 접혔거나 아직 시작 전이면 이 화면에 있을 이유가 없다.
         if (room.phase === 'lobby') {
           if (spectating) {
@@ -1062,6 +1072,7 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
               waiting={waiting.includes(player.id)}
               dealer={game.dealer?.id === player.id}
               bot={!tutorial && botIds.includes(player.id)}
+              standIn={standInIds.includes(player.id)}
               thought={thoughts[player.id]}
               exited={(game.exited ?? []).includes(player.id)}
               result={game.reveal?.reveals.find((one) => one.playerId === player.id)}
@@ -1073,7 +1084,11 @@ export function GamePage({ spectating = false }: { spectating?: boolean } = {}) 
               tokenRef={tokenRef}
               onTakeToken={take}
               onNudge={
-                !spectating && !tutorial && !botIds.includes(player.id) && canNudge(game, playerId, player.id)
+                !spectating &&
+                !tutorial &&
+                !botIds.includes(player.id) &&
+                !standInIds.includes(player.id) &&
+                canNudge(game, playerId, player.id)
                   ? () => void call('game:nudge', { targetId: player.id })
                   : undefined
               }
@@ -1517,6 +1532,8 @@ async function leave(navigate: ReturnType<typeof useNavigate>, tutorial = false)
 
 interface SeatProps {
   player: GamePlayerView
+  /** 끊긴 사람 대신 봇이 두는 중. */
+  standIn?: boolean
   /** 딜러 변형에서 이 사람이 지금 딜러인가. */
   dealer?: boolean
   /** 봇이 남의 토큰을 어떻게 읽었나. 있으면 이름 옆에 (?) 가 선다. */
@@ -1572,7 +1589,7 @@ function PlayerSeat(props: SeatProps) {
     <div
       className={`seat ${player.connected ? '' : 'seat--offline'} ${player.ready ? 'seat--ready' : ''} ${
         turn ? 'seat--turn' : ''
-      } ${props.waiting ? 'seat--waiting' : ''}`}
+      } ${props.waiting ? 'seat--waiting' : ''} ${props.standIn ? 'seat--stand-in' : ''}`}
     >
       {/*
         자리 위로 떠오른다. **이름 칸에 두지 않는다** — 그쪽은 긴 이름을 자르려고
@@ -1594,6 +1611,11 @@ function PlayerSeat(props: SeatProps) {
         {props.dealer && <em className="dealer-chip" title="딜러">D</em>}
         {player.displayName}
         {props.bot && <em className="bot-chip">봇</em>}
+        {props.standIn && (
+          <em className="stand-in-chip" title="자리를 비운 동안 봇이 대신 둡니다" aria-label="봇이 대신 두는 중">
+            🤖
+          </em>
+        )}
       </span>
       {props.thought && (
         <span className="seat__help">

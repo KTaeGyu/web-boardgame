@@ -34,6 +34,7 @@ import {
   MAX_CONNECTIONS,
   MAX_ROOMS,
   SWEEP_INTERVAL_MS,
+  STAND_IN_MS,
 } from './config.ts'
 import { Accounts } from './accounts.ts'
 import { logLine } from './log.ts'
@@ -121,10 +122,13 @@ export interface ServerLimits {
    * 테스트가 남의 스페이스에 항목을 만든다 — 실물을 넘기는 곳은 index.ts 하나뿐이다.
    */
   accounts?: AccountStore | null
+  /** 끊긴 자리를 봇이 맡기까지. 시험이 줄여 쓴다. */
+  standInMs?: number
 }
 
 export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { store: RoomStore; stop: () => Promise<void> } {
   const maxConnections = limits.maxConnections ?? MAX_CONNECTIONS
+  const standInMs = limits.standInMs ?? STAND_IN_MS
   const store = new RoomStore({
     makeCode: uniqueRoomCode,
     maxRooms: limits.maxRooms ?? MAX_ROOMS,
@@ -149,6 +153,8 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
   /** 감정표현을 마지막으로 낸 시각. 도배만 막는 자리라 대화처럼 창을 세지 않는다. */
   const emoteAt = new Map<string, number>()
   const nudgeAt = new Map<string, number>()
+  /** 끊긴 사람 → 봇이 그 자리를 맡을 시각의 타이머. */
+  const standInTimers = new Map<string, NodeJS.Timeout>()
   /**
    * 자리의 주인 계정. 로그인하고 앉은 사람만 적힌다.
    *
@@ -504,6 +510,9 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       // 판이 도는 중에 돌아온 것이라면 자리와 손패를 되돌려준다.
       const game = games.get(code)
       if (game) {
+        clearTimeout(standInTimers.get(playerId))
+        standInTimers.delete(playerId)
+        if (!store.botIds(code).includes(playerId)) botTables.get(code)?.unseat(playerId)
         game.setConnected(playerId, true)
         sendGame(code)
         sendHand(code, playerId)
@@ -1215,6 +1224,7 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       if (code) {
         games.get(code)?.setConnected(playerId, false)
         sendGame(code)
+        waitThenStandIn(code, playerId)
       }
     })
 
@@ -1227,7 +1237,7 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       const code = playerId ? store.codeOf(playerId) : null
       const game = code ? games.get(code) : null
       // 봇과 함께 한 판은 세지 않는다 — 혼자 해보기와 같다. 봇을 앉혀 골드를 모을 수 있다.
-      if (!playerId || !code || !game || tutorials.has(code) || botTables.has(code)) return null
+      if (!playerId || !code || !game || tutorials.has(code) || store.botIds(code).length > 0) return null
       const view = game.view()
       return view.players.some((player) => player.id === playerId) ? { code, view } : null
     }
@@ -1246,6 +1256,34 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       run(game, code, playerId)
     }
   })
+
+  /**
+   * 판 도중 끊긴 사람. 잠깐 기다렸다가 그 자리를 봇이 맡는다 — 남은 사람이 기다리기만 하지 않게.
+   * 맡은 동안은 유예가 지나도 자리를 치우지 않고, 돌아오면 바로 돌려준다(`room:join`).
+   */
+  function waitThenStandIn(code: string, playerId: string): void {
+    const game = games.get(code)
+    if (!game || game.isOver || tutorials.has(code)) return
+    clearTimeout(standInTimers.get(playerId))
+    const timer = setTimeout(() => {
+      standInTimers.delete(playerId)
+      const room = store.view(code)
+      const seat = room?.players.find((player) => player.id === playerId)
+      if (!room || !seat || seat.connected || seat.bot || games.get(code) !== game || game.isOver) return
+      let table = botTables.get(code)
+      if (!table) {
+        table = new BotTable(game, [], (move) => botMoved(code, move), { level: room.settings.botLevel })
+        botTables.set(code, table)
+      }
+      // 판에게는 «돌아온 자리»다 — 끊긴 자리는 투표·확정에서 빠지는데, 봇이 두는 동안은 함께 센다.
+      game.setConnected(playerId, true)
+      table.seat(playerId)
+      announce(store.setStandIn(playerId, true))
+      sendGame(code)
+    }, standInMs)
+    timer.unref?.()
+    standInTimers.set(playerId, timer)
+  }
 
   /** 누군가 방에서 빠졌다. 판이 돌고 있었다면 이어갈 수 없다. */
   function leftRoom(code: string, playerId: string): void {

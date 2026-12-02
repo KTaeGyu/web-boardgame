@@ -57,6 +57,8 @@ interface Player {
   joinedAt: number
   /** 사람이 아니다. 혼자 해보기에서 앉거나, 방장이 대기실에서 앉힌다. */
   bot?: boolean
+  /** 끊긴 사람 자리를 봇이 두는 중. 이 동안은 유예가 지나도 자리를 치우지 않는다. */
+  standIn?: boolean
   /**
    * 걸치고 있는 차림. **로그인한 사람만 있다** — 게스트는 계정이 없어 기본 차림이다.
    *
@@ -368,6 +370,7 @@ export class RoomStore {
       // 같은 방에 다시 들어온 것은 입장이 아니라 재접속이다. 게임 중이어도 받아줘야 한다.
       existing.connected = true
       existing.disconnectedAt = null
+      delete existing.standIn
       existing.nickname = nickname
       this.whereIs.set(playerId, room.code)
       return ok(toView(room))
@@ -489,6 +492,16 @@ export class RoomStore {
     return toView(room)
   }
 
+  /** 끊긴 자리를 봇이 맡거나(true) 주인에게 돌려준다(false). */
+  setStandIn(playerId: string, on: boolean): RoomView | null {
+    const room = this.roomOf(playerId)
+    const player = room?.players.find((p) => p.id === playerId)
+    if (!room || !player || player.bot) return null
+    if (on) player.standIn = true
+    else delete player.standIn
+    return toView(room)
+  }
+
   /**
    * 방을 접는다. 남은 사람이 있어도 접는다 — 부르는 쪽이 이미 「여기서 끝」이라고
    * 판단한 자리이고, `room:closed` 를 함께 보낸다.
@@ -536,8 +549,11 @@ export class RoomStore {
     }
 
     for (const room of [...this.rooms.values()]) {
+      // 봇이 맡은 자리는 남은 사람이 있는 동안만 지킨다. 다 나갔으면 봇끼리 돌 까닭이 없다.
+      const someoneHere = room.players.some((p) => p.connected && !p.bot)
       const expired = room.players.filter(
-        (p) => !p.connected && p.disconnectedAt !== null && p.disconnectedAt <= deadline,
+        (p) =>
+          !p.connected && !(p.standIn && someoneHere) && p.disconnectedAt !== null && p.disconnectedAt <= deadline,
       )
       if (expired.length === 0) continue
 
@@ -731,6 +747,8 @@ export class RoomStore {
     const room = this.rooms.get(code.toUpperCase())
     if (!room) return null
     room.phase = phase
+    // 판이 끝났다 — 봇이 맡던 자리는 다시 보통 끊김이다. 끊긴 지 오래면 다음 정리에 빠진다.
+    if (phase === 'lobby') for (const player of room.players) delete player.standIn
     return toView(room)
   }
 
@@ -779,6 +797,7 @@ function toView(room: Room): RoomView {
       connected: p.connected,
       equipped: p.equipped,
       ...(p.bot ? { bot: true } : {}),
+      ...(p.standIn ? { standIn: true } : {}),
     })),
     settings: {
       ...room.settings,

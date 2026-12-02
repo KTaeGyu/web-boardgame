@@ -268,6 +268,8 @@ export interface PlayerView {
   equipped?: Equipped
   /** 방장이 앉힌 봇. 사람이 아니다. */
   bot?: boolean
+  /** 사람 자리인데 끊겨서 봇이 대신 두는 중. 돌아오면 사라진다. */
+  standIn?: boolean
 }
 
 /** 방 목록에 한 줄로 나가는 정보. */
