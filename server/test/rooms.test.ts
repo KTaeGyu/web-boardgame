@@ -1020,6 +1020,17 @@ describe('봇이 맡은 자리', () => {
     assert.deepEqual(closedCodes, [code])
   })
 
+  it('방장 자리를 봇이 맡으면 방장은 남은 사람에게 가고, 돌아와도 되돌리지 않는다', () => {
+    const { store } = makeStore()
+    const code = seed(store, ['p1', 'p2', 'p3'])
+    store.markDisconnected('p1')
+    assert.equal(store.view(code)?.hostId, 'p1', '끊기기만 해서는 넘기지 않는다')
+    store.setStandIn('p1', true)
+    assert.equal(store.view(code)?.hostId, 'p2')
+    store.joinRoom('p1', '태규', code)
+    assert.equal(store.view(code)?.hostId, 'p2')
+  })
+
   it('돌아오면 표시가 사라진다', () => {
     const { store } = makeStore()
     const code = seed(store, ['p1', 'p2'])

@@ -512,10 +512,12 @@ export function attachGameServer(io: GameServer, limits: ServerLimits = {}): { s
       if (game) {
         clearTimeout(standInTimers.get(playerId))
         standInTimers.delete(playerId)
-        if (!store.botIds(code).includes(playerId)) botTables.get(code)?.unseat(playerId)
+        const stoodIn = !store.botIds(code).includes(playerId) && (botTables.get(code)?.has(playerId) ?? false)
+        if (stoodIn) botTables.get(code)?.unseat(playerId)
         game.setConnected(playerId, true)
         sendGame(code)
         sendHand(code, playerId)
+        if (stoodIn) socket.emit('game:toast', { text: '자리를 비운 동안 봇이 대신 뒀습니다.', tone: 'info' })
       }
     })
 

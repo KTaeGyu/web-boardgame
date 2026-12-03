@@ -72,8 +72,11 @@ describe('끊긴 자리를 봇이 맡는다', () => {
     assert.equal(seatOf(people[0].states.at(-1))?.connected, true, '봇이 두는 동안은 판이 그 자리를 함께 센다')
 
     const back = await socketUp()
+    const toasts: string[] = []
+    back.socket.on('game:toast', (toast: { text: string }) => toasts.push(toast.text))
     unwrap(await call<RoomView>(back.socket, 'room:join', { playerId: ids[2], nickname: '사람2', code: room.code }))
     assert.equal(app.store.view(room.code)?.players.find((p) => p.id === ids[2])?.standIn, undefined)
+    await until(() => toasts.some((text) => text.includes('봇이 대신')))
 
     // 돌려받은 뒤에는 봇이 그 자리를 두지 않는다 — 남은 둘이 확정해도 그 자리는 확정되지 않는다.
     const held = seatOf(people[0].states.at(-1))!.currentToken!

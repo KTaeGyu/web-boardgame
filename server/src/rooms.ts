@@ -499,6 +499,8 @@ export class RoomStore {
     if (!room || !player || player.bot) return null
     if (on) player.standIn = true
     else delete player.standIn
+    // 방장 자리를 봇이 맡으면 「대기실로」를 누를 사람이 없다. 남은 사람에게 넘기고, 돌아와도 되돌리지 않는다.
+    if (on && room.hostId === playerId && room.players.some((p) => p.connected && !p.bot)) room.hostId = nextHost(room)
     return toView(room)
   }
 
